@@ -1,7 +1,9 @@
 //! 虚拟显示器的设备：MttVDD（Virtual Display Driver，<https://github.com/VirtualDrivers/Virtual-Display-Driver>，MIT 许可）。
 //!
-//! 驱动随安装包带着（`windows/vdd/`，见那里的 README），为所有用户安装时安装程序问用户要不要装，
-//! 装的时候运行 `airhand.exe --install-vdd`，卸载时可以选择一起删除（`--uninstall-vdd`，见 `crate::winsvc`）。
+//! 驱动随安装包带着（`windows/vdd/`，见那里的 README）。为所有用户安装时安装程序运行 `airhand.exe --install-vdd`，
+//! 只把驱动**预存进驱动库**（[`install`]，不建设备：装显示驱动、建显示设备时 Windows 会重新枚举显卡，屏幕黑一下）；
+//! 第一次用到虚拟显示器时（防窥、本机显示器关着）被控端才建设备、从驱动库装上驱动（[`ensure_device`]），
+//! 那时本机的屏幕本来就是黑的。卸载时可以选择一起删除（`--uninstall-vdd`，见 `crate::winsvc`）。
 //!
 //! * 设备是 Airhand 自己建的一个根设备 [`INSTANCE`]，硬件 ID 是驱动的 INF 认的 [`HARDWARE_ID`]。平时**停用**着：
 //!   MttVDD 启用着就至少有一个虚拟显示器（个数写 0 也当成 1），会多出一块看不见的扩展屏，鼠标、窗口都会跑过去。
@@ -12,8 +14,8 @@
 //!   一个显示器，想要的分辨率排第一（驱动把第一个当作首选，第一次见到它的 Windows 就用这个）；
 //! * 安装时在 [`RECORD`] 记下这是 Airhand 装的设备。这台电脑上已经有别的 MttVDD 设备（例如 Sunshine 用的）时不装、
 //!   也不用它：同一个驱动的两个设备会抢同一个设置文件和命名管道，启用、停用也会打断别人的虚拟显示器；
-//! * 驱动的签名是 SignPath Foundation 的代码签名证书（不是微软的）：安装时 Windows 会问用户要不要安装这个发布者的
-//!   设备软件（所以由安装程序在前台装，不由服务在后台悄悄装）。Windows 11 的 ARM64 版只认微软签名的驱动，装不上。
+//! * 驱动的签名是 SignPath Foundation 的代码签名证书（不是微软的）：预存时 Windows 会问用户要不要安装这个发布者的
+//!   设备软件（所以由安装程序在前台预存）；预存好之后从驱动库装到设备上不再问，被控端在后台就能装。Windows 11 的 ARM64 版只认微软签名的驱动，装不上。
 
 use std::path::{Path, PathBuf};
 
@@ -43,7 +45,8 @@ use super::Mode;
 pub const HARDWARE_ID: &str = r"Root\MttVDD";
 /// Airhand 建的设备（固定的实例 ID：重装、升级都是同一个设备，Windows 记着的显示设置也接着用）
 pub const INSTANCE: &str = r"ROOT\AIRHANDVIRTUALDISPLAY\0000";
-/// Airhand 记下的安装信息：`Instance`（是 Airhand 装的）、`Isolated`（防窥撤下了本机的显示器，还没恢复）。
+/// Airhand 记下的安装信息：`Instance`（是 Airhand 装的）、`Staged`（预存在驱动库里的名字，`oem12.inf`）、
+/// `Isolated`（防窥撤下了本机的显示器，还没恢复）。
 /// 安装程序还在这里记 `Asked`（问过用户要不要装了，见 `windows/hooks.nsh`）
 pub const RECORD: &str = r"SOFTWARE\Airhand\VirtualDisplay";
 /// 驱动读的注册表：`VDDPATH` 是设置文件所在的目录
@@ -99,14 +102,28 @@ pub(super) fn devnode() -> Option<u32> {
     (r == CR_SUCCESS).then_some(node)
 }
 
-/// 能用虚拟显示器：Airhand 装的设备在，本进程有权限启用、停用它
-pub(super) fn usable() -> bool {
-    recorded() && devnode().is_some() && (crate::winsvc::is_agent() || elevated())
+/// 预存在驱动库里的驱动（`oem12.inf`，见 [`install`]）
+fn staged() -> Option<String> {
+    RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey_with_flags(RECORD, KEY_READ)
+        .and_then(|k| k.get_value::<String, _>("Staged"))
+        .ok()
+        .filter(|s| !s.is_empty())
 }
 
-/// 设备启用着（不管启动成功没有）
+/// 能用虚拟显示器：Airhand 装的设备在（或者驱动预存好了，用到时建设备），本进程有权限启用、停用它
+pub(super) fn usable() -> bool {
+    recorded()
+        && (devnode().is_some() || staged().is_some())
+        && (crate::winsvc::is_agent() || elevated())
+}
+
+/// 设备启用着（不管启动成功没有）。还没建设备（驱动只预存着）时是停用着
 pub(super) fn enabled() -> Result<bool> {
-    let node = devnode().context("the virtual display device is gone")?;
+    let Some(node) = devnode() else {
+        ensure!(staged().is_some(), "the virtual display device is gone");
+        return Ok(false);
+    };
     let (mut status, mut problem) = (CM_DEVNODE_STATUS_FLAGS(0), CM_PROB(0));
     let r = unsafe { CM_Get_DevNode_Status(&mut status, &mut problem, node, 0) };
     ensure!(r == CR_SUCCESS, "CM_Get_DevNode_Status failed ({})", r.0);
@@ -456,6 +473,64 @@ fn inf_version(inf: &str) -> Option<String> {
     })
 }
 
+/// 用到虚拟显示器、设备还没建（驱动只预存着，见 [`install`]）：建好设备、从驱动库装上驱动。设备是停用着的，
+/// 之后照常启用（[`set_enabled`]）。被控端（SYSTEM）调用：驱动已经在驱动库里，不再问用户
+pub(super) fn ensure_device() -> Result<()> {
+    if devnode().is_some() {
+        return Ok(());
+    }
+    let name = staged().context("the virtual display driver isn't installed")?;
+    // 别人的 MttVDD 设备在（预存之后才装的）：按硬件 ID 更新驱动会连它一起动
+    ensure!(
+        !foreign_device()?,
+        "another Virtual Display Driver device is installed"
+    );
+    let windir = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    let inf = PathBuf::from(windir).join("INF").join(&name);
+    info!(inf = %inf.display(), "creating the virtual display device");
+    create_device()?;
+    let r = unsafe {
+        UpdateDriverForPlugAndPlayDevicesW(
+            None,
+            &HSTRING::from(HARDWARE_ID),
+            &HSTRING::from(inf.as_path()),
+            INSTALLFLAG_NONINTERACTIVE,
+            None,
+        )
+    };
+    match r {
+        Ok(()) => {}
+        Err(e) if e.code() == ERROR_NO_MORE_ITEMS.to_hresult() => {}
+        Err(e) => {
+            let _ = remove_device();
+            return Err(e).context("installing the virtual display driver");
+        }
+    }
+    disable_if_enabled()
+}
+
+/// 把驱动预存进驱动库（不建设备）。返回驱动库里的名字（`oem12.inf`）；已经预存过同一个的话是原来的名字
+fn stage(inf: &Path) -> windows::core::Result<String> {
+    let mut path = [0u16; 520];
+    unsafe {
+        SetupCopyOEMInfW(
+            &HSTRING::from(inf),
+            PCWSTR::null(),
+            SPOST_PATH,
+            SP_COPY_STYLE(0),
+            Some(&mut path),
+            None,
+            None,
+        )?;
+    }
+    let len = path.iter().position(|&c| c == 0).unwrap_or(path.len());
+    let path = PathBuf::from(String::from_utf16_lossy(&path[..len]));
+    Ok(path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default())
+}
+
 /// 用户在 Windows 的"要安装这个设备软件吗"里选了不安装（或者关掉了它）
 fn declined(e: &windows::core::Error) -> bool {
     // ERROR_AUTHENTICODE_TRUST_NOT_ESTABLISHED、ERROR_AUTHENTICODE_PUBLISHER_NOT_TRUSTED（SetupAPI 的错误码）
@@ -463,8 +538,8 @@ fn declined(e: &windows::core::Error) -> bool {
     e.code() == ERROR_CANCELLED.to_hresult() || NOT_TRUSTED.contains(&(e.code().0 as u32))
 }
 
-/// `--install-vdd`：装上（升级）驱动，建好设备并停用它（见模块说明）。`inf`：安装目录里的 `vdd\MttVDD.inf`。
-/// 要管理员权限；Windows 可能会弹出确认框，所以由安装程序在前台调用
+/// `--install-vdd`：把驱动预存进驱动库（见模块说明）；以前的版本已经建好了设备的话照旧更新它（驱动版本变了才装）。
+/// `inf`：安装目录里的 `vdd\MttVDD.inf`。要管理员权限；Windows 可能会弹出确认框，所以由安装程序在前台调用
 pub fn install(inf: &Path) -> Result<Installed> {
     ensure!(elevated(), "administrator rights are needed");
     ensure!(inf.is_file(), "{} is missing", inf.display());
@@ -479,18 +554,32 @@ pub fn install(inf: &Path) -> Result<Installed> {
         .create_subkey(DRIVER_KEY)
         .and_then(|(k, _)| k.set_value("VDDPATH", &dir.as_os_str()))
         .context("writing the driver's settings path")?;
-    // 新建的设备一开始就是停用的（见 create_device）；升级时设备本来就停用着，装驱动不会启动它
-    let created = create_device()?;
-    // 已经装着同一个版本的驱动（升级 Airhand，驱动没变）：不再装一遍。装显示驱动时 Windows 会重新枚举显卡，
+    if devnode().is_none() {
+        // 还没有设备：只预存，用到时再建（ensure_device）
+        let name = match stage(inf) {
+            Ok(name) => name,
+            Err(e) if declined(&e) => {
+                info!("the user declined the virtual display driver");
+                return Ok(Installed::Declined);
+            }
+            Err(e) => {
+                return Err(e).context("adding the virtual display driver to the driver store");
+            }
+        };
+        record_installed()?;
+        RegKey::predef(HKEY_LOCAL_MACHINE)
+            .open_subkey_with_flags(RECORD, KEY_WRITE)
+            .and_then(|k| k.set_value("Staged", &name))
+            .context("recording the virtual display driver")?;
+        info!(inf = name, "the virtual display driver is staged");
+        return Ok(Installed::Done);
+    }
+    // 以前的版本建好的设备（停用着）：同一个版本的驱动不再装一遍。装显示驱动时 Windows 会重新枚举显卡，
     // 屏幕会黑一下，哪怕设备停用着
     let bundled = std::fs::read(inf)
         .ok()
         .and_then(|bytes| inf_version(&decode_inf(&bytes)));
-    let installed = if created {
-        None
-    } else {
-        driver_value("DriverVersion")
-    };
+    let installed = driver_value("DriverVersion");
     if bundled.is_some() && bundled == installed {
         info!(version = ?installed, "the virtual display driver is up to date");
         disable_if_enabled()?;
@@ -512,9 +601,6 @@ pub fn install(inf: &Path) -> Result<Installed> {
         // 驱动库里已经有同版或更新的驱动，设备用的就是它
         Err(e) if e.code() == ERROR_NO_MORE_ITEMS.to_hresult() => {}
         Err(e) => {
-            if created {
-                let _ = remove_device();
-            }
             if declined(&e) {
                 info!("the user declined the virtual display driver");
                 return Ok(Installed::Declined);
@@ -551,16 +637,22 @@ fn record_installed() -> Result<()> {
 /// `--uninstall-vdd`：删掉 Airhand 装的设备、驱动和设置（卸载时用户勾选了的话）。不是 Airhand 装的什么也不动
 pub fn uninstall() -> Result<()> {
     ensure!(elevated(), "administrator rights are needed");
-    if !recorded() {
+    // 记录没了、设备还在（以前的版本卸载到一半）也删：设备的实例 ID 是 Airhand 自己的
+    if !recorded() && devnode().is_none() && staged().is_none() {
         info!("Airhand didn't install a virtual display driver, nothing to remove");
         return Ok(());
     }
     super::recover();
-    let inf = driver_inf();
+    let mut infs: Vec<String> = driver_inf().into_iter().collect();
+    if let Some(s) = staged()
+        && !infs.iter().any(|i| i.eq_ignore_ascii_case(&s))
+    {
+        infs.push(s);
+    }
     if devnode().is_some() {
         remove_device()?;
     }
-    if let Some(inf) = inf {
+    for inf in infs {
         let ok =
             unsafe { SetupUninstallOEMInfW(&HSTRING::from(inf.as_str()), SUOI_FORCEDELETE, None) };
         if !ok.as_bool() {

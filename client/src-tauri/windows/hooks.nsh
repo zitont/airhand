@@ -42,9 +42,9 @@
 ;
 ; 虚拟显示器驱动（MttVDD，随包带在安装目录的 vdd\ 里，见 windows/vdd/README.md 和 src/host/virtual_display/）：
 ; 显示器关了电源也能远程控制、防窥模式都靠它。只在为所有用户安装时有用（被控端是 SYSTEM，才能启用、停用它）：
-; * 安装：Airhand 装过它（注册表里有记录）就升级；没装过、也没问过就问一次（不管答什么都记下问过了，升级时不再问）。
-;   静默、被动安装不问、不装。装的时候 Windows 可能弹出"要安装这个设备软件吗"（驱动不是微软签名的），
-;   所以用 ExecWait 在前台运行 `--install-vdd`（nsExec 会把窗口藏起来），在启动服务之前；
+; * 安装：不问，`--install-vdd` 只把驱动预存进驱动库，不建设备（建显示设备时屏幕会黑一下）；第一次用到时被控端才建。
+;   静默、被动安装时 Airhand 装过它（注册表里有记录）才运行（升级）。预存时 Windows 可能弹出"要安装这个设备软件吗"
+;   （驱动不是微软签名的），所以用 ExecWait 在前台运行（nsExec 会把窗口藏起来），在启动服务之前；
 ; * 卸载：确认页之前多一页（un.AirhandVddPage），勾选"同时删除虚拟显示器驱动"（默认不勾）。
 ;   Airhand 装的才问；静默、被动卸载和升级（AIRHAND_UPGRADE）时不问、留着。不管删不删，`--uninstall` 都先把它停用、
 ;   防窥撤下的显示器放回去。模板自己的确认页上加不了勾选框（它的 un.ConfirmShow 画了"删除应用程序数据"），
@@ -62,7 +62,7 @@
 ; 和 src/winsvc/mod.rs 的 STARTUP_APPROVED_KEY 一样：任务管理器"启动应用"里对 Run 项的启用 / 禁用记录，值名和 Run 里的一样。
 ; HKLM 的 Run 项记在 HKLM 下，HKCU 的记在 HKCU 下，所以和 Run 项一样按 SHCTX 删
 !define AIRHAND_STARTUPKEY "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
-; 和 src/host/virtual_display/device.rs 的 RECORD 一样：Airhand 装的虚拟显示器驱动（Instance）、问过用户了（Asked，只有安装包用）
+; 和 src/host/virtual_display/device.rs 的 RECORD 一样：Airhand 装的虚拟显示器驱动（Instance）、预存在驱动库里的名字（Staged）
 !define AIRHAND_VDDKEY "Software\Airhand\VirtualDisplay"
 
 !include nsDialogs.nsh
@@ -105,12 +105,8 @@ LangString AirhandServiceFailed 2052 "无法安装 Airhand 系统服务（$0）�
 LangString AirhandServiceFailed 1033 "Can't install the Airhand system service ($0), this computer can't be controlled remotely."
 
 ; 虚拟显示器驱动（见文件开头）
-LangString AirhandAskVdd 2052 "要安装虚拟显示器驱动吗？$\r$\n$\r$\n装上之后：$\r$\n• 这台电脑的显示器关了电源（或者没接显示器）也能被远程控制；$\r$\n• 控制端可以打开防窥模式：这台电脑的显示器全部黑屏、键盘鼠标不起作用，只有控制端看得到、操作得了。$\r$\n$\r$\n驱动来自开源项目 Virtual Display Driver（MIT 许可），平时停用着，不显示任何东西。Windows 可能会问是否安装发布者为$\"SignPath Foundation$\"的设备软件，请选择安装。$\r$\n$\r$\n以后也可以以管理员身份运行 airhand.exe --install-vdd 安装；卸载 Airhand 时可以选择一起删除。"
-LangString AirhandAskVdd 1033 "Install the virtual display driver?$\r$\n$\r$\nWith it:$\r$\n• this computer can be controlled remotely even when its monitor is switched off (or there's no monitor);$\r$\n• controllers can turn on privacy mode: this computer's monitors go blank and its keyboard and mouse stop working, so only the controller can see and control it.$\r$\n$\r$\nThe driver comes from the open-source Virtual Display Driver project (MIT license) and stays disabled, showing nothing, until it's needed. Windows may ask whether to install device software from $\"SignPath Foundation$\": choose Install.$\r$\n$\r$\nYou can also install it later by running airhand.exe --install-vdd as administrator, and remove it when uninstalling Airhand."
 LangString AirhandVddFailed 2052 "没能安装虚拟显示器驱动：显示器关了电源时不能远程控制，也不能使用防窥模式。$\r$\n$\r$\n以后可以以管理员身份运行 airhand.exe --install-vdd 重试。"
 LangString AirhandVddFailed 1033 "Couldn't install the virtual display driver: this computer can't be controlled while its monitor is off, and privacy mode isn't available.$\r$\n$\r$\nYou can retry later by running airhand.exe --install-vdd as administrator."
-LangString AirhandVddForeign 2052 "这台电脑已经装有别的程序（例如 Sunshine）在用的 Virtual Display Driver。Airhand 不改动它，所以不能使用防窥模式，显示器关了电源时也不能远程控制。"
-LangString AirhandVddForeign 1033 "Another program (Sunshine, for example) already uses a Virtual Display Driver on this computer. Airhand leaves it alone, so privacy mode isn't available and this computer can't be controlled while its monitor is off."
 LangString AirhandVddPageTitle 2052 "虚拟显示器驱动"
 LangString AirhandVddPageTitle 1033 "Virtual display driver"
 LangString AirhandVddPageSubtitle 2052 "选择是否一起删除"
@@ -538,22 +534,13 @@ FunctionEnd
     ${If} $0 != ""
       DetailPrint "Updating the virtual display driver…"
       ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --install-vdd' $0
-    ${Else}
-      ReadRegDWORD $1 HKLM "${AIRHAND_VDDKEY}" "Asked"
-      ${If} $1 <> 1
-      ${AndIfNot} ${Silent}
-      ${AndIf} $PassiveMode <> 1
-        WriteRegDWORD HKLM "${AIRHAND_VDDKEY}" "Asked" 1
-        MessageBox MB_YESNO|MB_ICONQUESTION "$(AirhandAskVdd)" IDNO airhand_vdd_done
-        DetailPrint "Installing the virtual display driver…"
-        ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --install-vdd' $0
-        ; 2：用户在 Windows 的提示里选了不装，不用再说
-        ${If} $0 == 1
-          MessageBox MB_ICONEXCLAMATION "$(AirhandVddFailed)"
-        ${ElseIf} $0 == 3
-          MessageBox MB_ICONINFORMATION "$(AirhandVddForeign)"
-        ${EndIf}
-        airhand_vdd_done:
+    ${ElseIfNot} ${Silent}
+    ${AndIf} $PassiveMode <> 1
+      DetailPrint "Adding the virtual display driver…"
+      ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --install-vdd' $0
+      ; 2：用户在 Windows 的提示里选了不装；3：已经有别人装的（例如 Sunshine）。都不用打扰用户
+      ${If} $0 == 1
+        MessageBox MB_ICONEXCLAMATION "$(AirhandVddFailed)"
       ${EndIf}
     ${EndIf}
   ${EndIf}
@@ -611,8 +598,11 @@ Function un.AirhandVddPage
     Pop $0
     Abort
   ${EndIf}
-  ; 不是 Airhand 装的（或者没装）：不关我们的事
+  ; 不是 Airhand 装的（或者没装）：不关我们的事。记录没了、Airhand 建的设备还在（以前的版本留下的）也问
   ReadRegStr $0 HKLM "${AIRHAND_VDDKEY}" "Instance"
+  ${If} $0 == ""
+    ReadRegStr $0 HKLM "SYSTEM\CurrentControlSet\Enum\ROOT\AIRHANDVIRTUALDISPLAY\0000" "ClassGUID"
+  ${EndIf}
   ${If} $0 == ""
     Pop $0
     Abort
@@ -725,7 +715,7 @@ FunctionEnd
     DeleteRegKey /ifempty HKCU "${AIRHAND_USERKEY}"
     ; 任务管理器"启动应用"里对 Run 项的启用 / 禁用记录（见文件开头）：为所有用户安装时在 HKLM，仅为我安装时在 HKCU
     DeleteRegValue SHCTX "${AIRHAND_STARTUPKEY}" "Airhand"
-    ; 没装虚拟显示器驱动（问过、没要）：问过的记录也删掉，重新安装时再问。装着的话记录留着（重新安装时认得它）；
+    ; 没装虚拟显示器驱动：记录也删掉。装着的话记录留着（重新安装时认得它）；
     ; 删掉了的话 --uninstall-vdd 已经整个删掉了。它在 MANUKEY 下面（上面删 MANUKEY 时还不是空的）：删完再试一次
     ReadRegStr $2 HKLM "${AIRHAND_VDDKEY}" "Instance"
     ${If} $2 == ""

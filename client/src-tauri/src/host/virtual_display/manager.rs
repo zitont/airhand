@@ -133,7 +133,8 @@ fn run() {
                 if let Err(e) = device::write_settings(mode) {
                     warn!("{e:#}");
                 }
-                match device::set_enabled(true) {
+                // 第一次用：安装时驱动只预存着，现在才建设备（见 device 的模块说明）
+                match device::ensure_device().and_then(|()| device::set_enabled(true)) {
                     Ok(()) => {
                         enabled_at = Some(now);
                         mode_set = false;
