@@ -3095,40 +3095,46 @@ input[type="range"]::-webkit-slider-thumb {
   box-shadow: none;
 }
 
-/* ───────── 桌面版主窗口：浅色（只有首页；远程画面的窗口和网页版还是深色，见 lib/session-window.ts） ───────── */
+/* ───────── 桌面版主窗口：白色磨砂玻璃（只有首页；远程画面的窗口和网页版还是深色，见 lib/session-window.ts） ─────────
+   底下是几团很淡的蓝、青色光，上面的面板、卡片是半透明的白色加背景模糊：清爽、简约，没有花哨的描边和阴影 */
 .theme-light {
-  --bg: #f0f2f5;
-  --glass-1: rgba(15, 23, 42, 0.025);
-  --glass-2: rgba(15, 23, 42, 0.045);
-  --glass-3: rgba(15, 23, 42, 0.07);
-  --edge: rgba(15, 23, 42, 0.09);
-  --edge-2: rgba(15, 23, 42, 0.12);
-  --edge-3: rgba(15, 23, 42, 0.2);
+  --bg: #f4f7fb;
+  --glass-1: rgba(255, 255, 255, 0.55);
+  --glass-2: rgba(255, 255, 255, 0.7);
+  --glass-3: rgba(255, 255, 255, 0.85);
+  --edge: rgba(20, 40, 80, 0.07);
+  --edge-2: rgba(20, 40, 80, 0.12);
+  --edge-3: rgba(20, 40, 80, 0.2);
   --sheen: inset 0 0 0 0 transparent;
-  --well: #ffffff;
-  --pop: rgba(255, 255, 255, 0.98);
-  --line: rgba(15, 23, 42, 0.08);
-  --line-2: rgba(15, 23, 42, 0.12);
-  --line-3: rgba(15, 23, 42, 0.2);
-  --hover: rgba(15, 23, 42, 0.045);
-  --hover-2: rgba(15, 23, 42, 0.075);
-  --text: #1d2129;
-  --text-2: #4e5969;
-  --text-3: #86909c;
+  --well: rgba(255, 255, 255, 0.9);
+  --pop: rgba(255, 255, 255, 0.92);
+  --line: rgba(20, 40, 80, 0.07);
+  --line-2: rgba(20, 40, 80, 0.12);
+  --line-3: rgba(20, 40, 80, 0.2);
+  --hover: rgba(20, 40, 80, 0.04);
+  --hover-2: rgba(20, 40, 80, 0.07);
+  --text: #1b2230;
+  --text-2: #546070;
+  --text-3: #8b95a5;
   --brand-1: #4f8bff;
   --brand-2: #2f6bff;
   --brand-3: #2f6bff;
-  --brand: linear-gradient(135deg, #5b93ff, #2f6bff);
+  --brand: linear-gradient(135deg, #5b9dff, #3a6dff);
   --accent: #2f6bff;
-  --good: #00a870;
+  --good: #12a866;
   --ok: #d48806;
   --bad: #e5484d;
-  --shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
-  --shadow-soft: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow: 0 16px 40px rgba(30, 60, 120, 0.14), 0 2px 6px rgba(30, 60, 120, 0.06);
+  --shadow-soft: 0 1px 2px rgba(30, 60, 120, 0.04);
+  --frost: blur(24px) saturate(160%);
   color-scheme: light;
 }
 .theme-light .app {
-  background: var(--bg);
+  background:
+    radial-gradient(520px 380px at 8% 6%, rgba(120, 170, 255, 0.28), transparent 70%),
+    radial-gradient(560px 420px at 96% 12%, rgba(110, 220, 255, 0.22), transparent 70%),
+    radial-gradient(640px 460px at 70% 108%, rgba(160, 140, 255, 0.16), transparent 70%),
+    linear-gradient(180deg, #f6f9fd, #eef3f9);
 }
 .theme-light .brand {
   width: auto;
@@ -3147,7 +3153,6 @@ input[type="range"]::-webkit-slider-thumb {
   flex: 1;
   align-self: stretch;
 }
-/* 左边导航和标题栏同一个底色，右边的页面是一块圆角的浅色区域（和 UU 那类工具一样） */
 .theme-light .home-nav {
   background: none;
   border-right: none;
@@ -3156,85 +3161,181 @@ input[type="range"]::-webkit-slider-thumb {
   border-top-color: var(--line);
 }
 .theme-light .nav-item.active {
-  background: #e3e7ee;
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 1px 3px rgba(30, 60, 120, 0.08);
 }
+/* 右边的页面：一整块磨砂玻璃 */
 .theme-light .home-page {
-  background: #f8f9fb;
-  border-top-left-radius: 14px;
-  border-top: 1px solid var(--line);
-  border-left: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.5);
+  backdrop-filter: var(--frost);
+  border-top-left-radius: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.9);
+  border-left: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: -1px -1px 0 rgba(20, 40, 80, 0.04);
 }
 .theme-light .card,
 .theme-light .set-row,
 .theme-light .device-item {
-  background: #fff;
-  border-color: var(--edge);
-  box-shadow: none;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 1px 2px rgba(30, 60, 120, 0.04),
+    0 6px 20px rgba(30, 60, 120, 0.05);
+}
+.theme-light .card-head {
+  border-bottom-color: var(--line);
 }
 .theme-light .device-item:hover,
 .theme-light .device-item:focus-visible {
   background: #fff;
-  border-color: rgba(47, 107, 255, 0.4);
+  border-color: rgba(47, 107, 255, 0.35);
 }
+/* 本设备：和 UU 一样平铺，不再一格一格地框起来 */
 .theme-light .host-code {
-  background: #f7f8fa;
+  background: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
 }
 .theme-light .host-controlled {
   background: #fff7e6;
 }
 .theme-light .device-hero {
-  background: linear-gradient(135deg, #eaf1ff, #f5f8ff 60%, #eefaff);
+  background: linear-gradient(135deg, rgba(225, 236, 255, 0.9), rgba(240, 248, 255, 0.7) 60%, rgba(228, 250, 255, 0.8));
 }
 .theme-light .device-hero-avatar,
 .theme-light .nav-avatar {
   box-shadow: none;
 }
-.theme-light .code-box,
-.theme-light .pairing-input {
-  box-shadow: none;
-}
-.theme-light .code-box:focus,
-.theme-light .pairing-input:focus {
-  border-color: var(--accent);
-  background: #fff;
-  box-shadow: 0 0 0 3px rgba(47, 107, 255, 0.15);
-}
-.theme-light .code-box.filled {
-  border-color: rgba(47, 107, 255, 0.45);
-  background: #f5f8ff;
-}
 .theme-light .segmented {
-  background: #f2f3f5;
+  background: rgba(20, 40, 80, 0.05);
+}
+.theme-light .segmented button.active {
+  color: var(--accent);
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(30, 60, 120, 0.12);
 }
 .theme-light .primary-btn {
-  box-shadow: none;
+  background: var(--accent);
+  box-shadow: 0 4px 14px rgba(47, 107, 255, 0.25);
+}
+.theme-light .primary-btn:hover:not(:disabled) {
+  background: #245ff0;
 }
 .theme-light .primary-btn:disabled {
-  background: #e5e8ef;
-  color: #a9aeb8;
+  background: rgba(20, 40, 80, 0.08);
+  color: #a3abb8;
   box-shadow: none;
 }
 .theme-light .error-box {
-  background: #fff1f0;
-  border-color: #ffccc7;
+  background: rgba(255, 241, 240, 0.9);
+  border-color: #ffd2cf;
   color: #cf1322;
 }
 .theme-light .error-box.soft {
-  background: #f7f8fa;
+  background: rgba(255, 255, 255, 0.6);
   border-color: var(--edge);
   color: var(--text-2);
 }
 .theme-light .outline-btn {
-  background: #fff;
+  background: rgba(255, 255, 255, 0.85);
 }
 .theme-light .outline-btn:hover:not(:disabled) {
-  background: #f5f8ff;
+  background: #fff;
   border-color: var(--accent);
   color: var(--accent);
 }
 .theme-light .pill.live,
 .theme-light .host-status.live {
-  background: #e8fff3;
+  background: rgba(18, 168, 102, 0.1);
+}
+.theme-light .popover,
+.theme-light .menu {
+  backdrop-filter: var(--frost);
+}
+
+/* ───────── 远控伙伴设备：一行（控制码、配对码、画质、连接） ───────── */
+.connect-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+.connect-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+.connect-field.code {
+  flex: 1 1 220px;
+}
+.connect-field.pairing {
+  flex: 0 1 150px;
+}
+.connect-field.quality {
+  flex: 0 0 116px;
+}
+.field-label {
+  font-size: 12.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.line-input {
+  height: 42px;
+  width: 100%;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--edge-2);
+  background: var(--well);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.line-input:focus {
+  border-color: var(--accent, #7c95ff);
+  box-shadow: 0 0 0 3px rgba(47, 107, 255, 0.14);
+}
+.line-input:disabled {
+  opacity: 0.6;
+}
+.line-input.invalid {
+  border-color: rgba(229, 72, 77, 0.6);
+}
+.code-input {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+}
+.code-input::placeholder {
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--text-3);
+}
+select.line-input {
+  cursor: pointer;
+}
+.connect-row .connect-go {
+  flex: 0 0 auto;
+  width: auto;
+  margin: 0;
+  align-self: flex-end;
+  height: 42px;
+  min-width: 112px;
+  padding: 0 20px;
+}
+.connect-note {
+  margin: 10px 0 0;
+}
+.connect-card .error-box {
+  margin-top: 12px;
 }
 
 /* ───────── 远程画面窗口里连上之前的那一页（见 SessionStart） ───────── */
@@ -3287,9 +3388,4 @@ input[type="range"]::-webkit-slider-thumb {
 }
 .start-actions .primary-btn {
   flex: 1;
-}
-.theme-light .segmented button.active {
-  color: #fff;
-  background: var(--accent);
-  box-shadow: none;
 }

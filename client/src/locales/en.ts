@@ -114,6 +114,7 @@ const en: Record<MsgKey, Msg> = {
   "connect.waitServer": "Waiting for the server…",
   "connect.go": "Connect",
   "connect.code": "Control code",
+  "connect.codePlaceholder": "Enter their 6-digit code",
   "connect.quality": "Quality",
   "connect.clear": "Clear",
   "connect.pairing": "Pairing code",

@@ -11,7 +11,15 @@ import { deviceTitle, matchDevice, relativeTime } from "../lib/devices";
 import { getLang, useT } from "../lib/i18n";
 import { problemText, sessionStateText } from "../lib/messages";
 import { bestCodec } from "../lib/codec";
-import { CODEC_LABEL, PRESETS, matchPreset, presetDesc, presetName, presetSettings } from "../lib/presets";
+import {
+  CODEC_LABEL,
+  PRESETS,
+  matchPreset,
+  presetDesc,
+  presetName,
+  presetSettings,
+  type PresetId,
+} from "../lib/presets";
 import type { RemoteSession } from "../lib/session";
 import { store, useSession, useStore, type Draft } from "../lib/store";
 
@@ -27,7 +35,7 @@ export function ConnectCard() {
   const decoders = useStore((s) => s.decoders);
   const devices = useStore((s) => s.devices);
   const home = useStore((s) => s.home);
-  const inputs = useRef<(HTMLInputElement | null)[]>([]);
+  const codeInput = useRef<HTMLInputElement>(null);
 
   // 新建连接标签总是有的时候才显示这一页；万一没有（例如状态不一致），补一个
   useEffect(() => {
@@ -37,15 +45,12 @@ export function ConnectCard() {
   const busy = draft?.busy ?? false;
   const error = draft?.error ?? null;
 
-  // 打开这一页时光标放在第一个空格里；连接失败后放在最后一格，方便改
+  // 打开这一页时光标放在控制码里；连接失败后也是（要配对码时留在配对码里）
   useEffect(() => {
-    const digits = store.get().draft?.digits ?? [];
-    const i = digits.findIndex((d) => !d);
-    inputs.current[i < 0 ? 5 : i]?.focus();
+    codeInput.current?.focus();
   }, [home]);
   useEffect(() => {
-    // 要配对码时光标留在配对码里
-    if (!busy && error && !PAIRING_PROBLEMS.has(error.kind)) inputs.current[5]?.focus();
+    if (!busy && error && !PAIRING_PROBLEMS.has(error.kind)) codeInput.current?.focus();
   }, [busy, error]);
 
   if (!draft) return null;
@@ -63,23 +68,13 @@ export function ConnectCard() {
   const showPairing = pairingProblem || pairing.length > 0;
   const pairingReady = /^\d{6}$/.test(pairing);
 
-  const setFrom = (start: number, text: string) => {
+  const setCode = (text: string) => {
     const only = text.replace(/\D/g, "");
-    if (!only) return;
-    const next = [...digits];
-    let i = start;
-    let used = 0;
-    for (const ch of only) {
-      if (i > 5) break;
-      next[i++] = ch;
-      used++;
-    }
-    // 一次粘贴了控制码和配对码（12 位）：后面 6 位是配对码
-    const rest = only.slice(used);
+    const next = Array.from({ length: 6 }, (_, i) => only[i] ?? "");
     const patch: Partial<Draft> = { digits: next, error: null };
-    if (start === 0 && rest.length === 6) patch.pairing = rest;
+    // 一次粘贴了控制码和配对码（12 位）：后面 6 位是配对码
+    if (only.length === 12) patch.pairing = only.slice(6);
     store.patchDraft(patch);
-    inputs.current[Math.min(i, 5)]?.focus();
   };
 
   const connect = () => {
@@ -99,115 +94,69 @@ export function ConnectCard() {
         </div>
       </div>
       <div className="card-body">
-        <div className="nt-field">
-          <div className="nt-label">
-            <span>
+        <div className="connect-row">
+          <label className="connect-field code">
+            <span className="field-label">
               {t("connect.code")}
               {known && <span className="nt-known">{t("devices.known", { name: deviceTitle(known) })}</span>}
             </span>
-            {code.length > 0 && !busy && (
-              <button className="text-btn" onClick={() => (resetDraft(), inputs.current[0]?.focus())}>
-                {t("connect.clear")}
-              </button>
-            )}
-          </div>
-          <div
-            className={`code-inputs ${error ? "invalid" : ""}`}
-            onPaste={(e) => (e.preventDefault(), setFrom(0, e.clipboardData.getData("text")))}
-          >
-            {digits.map((d, i) => (
-              <input
-                key={i}
-                ref={(el) => {
-                  inputs.current[i] = el;
-                }}
-                className={`code-box ${d ? "filled" : ""} ${i === 3 ? "gap" : ""}`}
-                value={d}
-                inputMode="numeric"
-                autoComplete="off"
-                maxLength={1}
-                disabled={busy}
-                aria-label={`${t("connect.code")} ${i + 1}`}
-                onFocus={(e) => e.target.select()}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  if (v.length > 1) return setFrom(i, v);
-                  if (/^\d$/.test(v)) setFrom(i, v);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Backspace") {
-                    e.preventDefault();
-                    const next = [...digits];
-                    if (next[i]) next[i] = "";
-                    else if (i > 0) {
-                      next[i - 1] = "";
-                      inputs.current[i - 1]?.focus();
-                    }
-                    store.patchDraft({ digits: next, error: null });
-                  } else if (e.key === "Delete") {
-                    e.preventDefault();
-                    const next = [...digits];
-                    next[i] = "";
-                    store.patchDraft({ digits: next, error: null });
-                  } else if (e.key === "ArrowLeft" && i > 0) inputs.current[i - 1]?.focus();
-                  else if (e.key === "ArrowRight" && i < 5) inputs.current[i + 1]?.focus();
-                  else if (e.key === "Home") inputs.current[0]?.focus();
-                  else if (e.key === "End") inputs.current[5]?.focus();
-                  else if (e.key === "Enter") connect();
-                }}
-              />
-            ))}
-          </div>
-        </div>
-
-        {showPairing && (
-          <div className="nt-field">
-            <div className="nt-label">
-              <span>{t("connect.pairing")}</span>
-            </div>
             <input
-              className={`pairing-input ${pairingProblem && !pairingReady ? "invalid" : ""}`}
-              value={pairing}
+              ref={codeInput}
+              className={`line-input code-input ${error && !pairingProblem ? "invalid" : ""}`}
+              value={code.length > 3 ? `${code.slice(0, 3)} ${code.slice(3)}` : code}
               inputMode="numeric"
               autoComplete="off"
               maxLength={7}
-              placeholder="000 000"
+              placeholder={t("connect.codePlaceholder")}
               disabled={busy}
-              aria-label={t("connect.pairing")}
-              autoFocus={!!pairingProblem}
-              onChange={(e) => store.patchDraft({ pairing: e.target.value.replace(/\D/g, "").slice(0, 6) })}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") connect();
-              }}
+              onChange={(e) => setCode(e.target.value)}
+              onPaste={(e) => (e.preventDefault(), setCode(e.clipboardData.getData("text")))}
+              onKeyDown={(e) => e.key === "Enter" && connect()}
             />
-            <div className="preset-desc muted small">{t("connect.pairingHint")}</div>
-          </div>
-        )}
-
-        <div className="nt-field">
-          <div className="nt-label">
-            <span>{t("connect.quality")}</span>
-          </div>
-          <div className="segmented presets">
-            {PRESETS.map((p) => (
-              <button
-                key={p.id}
-                className={preset === p.id ? "active" : ""}
-                title={presetDesc(p.id)}
-                onClick={() => store.patchDraft({ preset: p.id })}
+          </label>
+          {showPairing && (
+            <label className="connect-field pairing">
+              <span className="field-label">{t("connect.pairing")}</span>
+              <input
+                className={`line-input code-input ${pairingProblem && !pairingReady ? "invalid" : ""}`}
+                value={pairing}
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={6}
+                placeholder="000000"
                 disabled={busy}
-              >
-                {presetName(p.id)}
-              </button>
-            ))}
-          </div>
-          <div className="preset-desc muted small">
-            {presetDesc(preset)} · {t("connect.prefer", { codec: CODEC_LABEL[codec] })}
-          </div>
+                title={t("connect.pairingHint")}
+                autoFocus={!!pairingProblem}
+                onChange={(e) => store.patchDraft({ pairing: e.target.value.replace(/\D/g, "").slice(0, 6) })}
+                onKeyDown={(e) => e.key === "Enter" && connect()}
+              />
+            </label>
+          )}
+          <label className="connect-field quality">
+            <span className="field-label">{t("connect.quality")}</span>
+            <select
+              className="line-input"
+              value={preset}
+              disabled={busy}
+              title={`${presetDesc(preset)} · ${t("connect.prefer", { codec: CODEC_LABEL[codec] })}`}
+              onChange={(e) => store.patchDraft({ preset: e.target.value as PresetId })}
+            >
+              {PRESETS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {presetName(p.id)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button className="primary-btn connect-go" disabled={!ready || busy || !online} onClick={connect}>
+            {busy ? <span className="spinner" /> : <IconBolt size={16} />}
+            <span>{busy ? t("connect.busy") : !online ? t("connect.waitServer") : t("connect.go")}</span>
+          </button>
         </div>
 
+        {pairingProblem && <p className="muted small connect-note">{t("connect.pairingHint")}</p>}
         {error && (
-          <div className="error-box" role="alert">
+          <div className="error-box left" role="alert">
             <IconWarn size={15} />
             <span>{problemText(error)}</span>
           </div>
@@ -224,11 +173,6 @@ export function ConnectCard() {
             </span>
           </div>
         )}
-
-        <button className="primary-btn" disabled={!ready || busy || !online} onClick={connect}>
-          {busy ? <span className="spinner" /> : <IconBolt size={18} />}
-          <span>{busy ? t("connect.busy") : !online ? t("connect.waitServer") : t("connect.go")}</span>
-        </button>
       </div>
     </section>
   );

@@ -121,6 +121,7 @@ export default {
   "connect.waitServer": "等待服务器连接…",
   "connect.go": "连接",
   "connect.code": "控制码",
+  "connect.codePlaceholder": "请输入对方的 6 位控制码",
   "connect.quality": "画质",
   "connect.clear": "清空",
   "connect.pairing": "配对码",
