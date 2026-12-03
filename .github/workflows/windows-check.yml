@@ -1,0 +1,93 @@
+# 开发测试：推到 dev/** 分支（或在 Actions 页面手动运行）时，在 Windows 上编译客户端、打安装包、跑单元测试。
+# 只用来测试，不发布：不打 tag、不建 Release、不推镜像。安装包作为这次运行的产物上传（保留 7 天），
+# 在运行页面底部的 Artifacts 里下载。
+#
+# 服务器地址：仓库 Settings → Secrets and variables → Actions → Variables 里配了 AIRHAND_SERVER / AIRHAND_SERVER_FP
+# 就编译进去；没配时是 127.0.0.1:4433，装好后在控制台里点服务器状态修改。
+# 不设 AIRHAND_UPDATE_REPO：测试包不检查自动更新（免得被正式版"更新"掉）。
+name: Windows check
+
+on:
+  push:
+    branches:
+      - "dev/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AIRHAND_SERVER: ${{ vars.AIRHAND_SERVER }}
+  AIRHAND_SERVER_FP: ${{ vars.AIRHAND_SERVER_FP }}
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  windows:
+    name: Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      # OpenH264 的 x86 汇编优化（软件编码回退时用）；装不上只是少了汇编，不影响构建
+      - name: Install NASM
+        run: |
+          if choco install nasm -y --no-progress; then
+            echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
+          else
+            echo "::warning::NASM is unavailable: OpenH264 is built without assembly"
+          fi
+
+      # 安装包（tauri build 先编译网页界面，再编译 Rust、打 NSIS 安装包）
+      - name: Build
+        working-directory: client
+        run: |
+          npm ci --no-audit --no-fund
+          npx tauri build
+
+      - name: Collect
+        run: |
+          mkdir -p dist
+          short="${GITHUB_SHA::7}"
+          cp client/src-tauri/target/release/bundle/nsis/*-setup.exe "dist/Airhand_test-${short}_windows-x64-setup.exe"
+          ls -l dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-x64-setup
+          path: dist/*
+          retention-days: 7
+          if-no-files-found: error
+
+      # 下面的检查失败不影响上面的安装包：先拿到能装的包，再看问题
+      - name: Clippy
+        working-directory: client/src-tauri
+        run: cargo clippy --locked --all-targets
+
+      - name: Unit tests
+        if: ${{ !cancelled() }}
+        working-directory: client/src-tauri
+        run: cargo test --locked --lib
+
+      - name: Frontend checks
+        if: ${{ !cancelled() }}
+        working-directory: client
+        run: npm test
