@@ -14,7 +14,7 @@ const RISKY = new Set<HostAction>(["kickAll", "newCode", "forgetPaired"]);
 /** 点了第一下之后等确认的时间 */
 const ARM_MS = 4000;
 
-function useHost(): HostView | null {
+export function useHost(): HostView | null {
   const [host, setHost] = useState<HostView | null>(null);
   useEffect(() => {
     const panel = api.host;

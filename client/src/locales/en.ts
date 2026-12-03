@@ -168,6 +168,11 @@ const en: Record<MsgKey, Msg> = {
   "host.controlled": (p) => `Being controlled · ${p.n} ${plural(p.n, "controller", "controllers")} connected`,
   "host.unknownDevice": "Unknown device",
   "host.safety": "safety code",
+  "controlled.title": "Being controlled",
+  "controlled.count": "{n} device(s) are controlling this computer",
+  "controlled.devices": "Controlling devices",
+  "controlled.remoteControl": "Remote control",
+  "controlled.duration": "Connected {time}",
   "host.kickAll": "Disconnect all",
   "host.idle": "Give someone the control code and pairing code, and they can connect to this computer",
   "host.idlePaired": (p) =>

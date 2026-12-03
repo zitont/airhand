@@ -4,6 +4,9 @@
 // * 我的设备：最近连过的几台（点开是它的详情页，在那里连接、改名、移除），和"全部设备"；
 // * 远程协助 → 开始协助：本设备的控制码、配对码（桌面版，见 ThisDevice），和输入控制码连接别的电脑（ConnectCard）；
 // * 设置（最下面）：常规、网络（服务器）、更新（桌面版）、快捷键（桌面版）。标题栏的齿轮里也有同样的设置，会话中也能用。
+import { Controlled } from "./Controlled";
+import { useHost } from "./ThisDevice";
+import { WINDOW_MODE } from "../lib/session-window";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type SavedDevice } from "../lib/api";
 import { connectTo, forgetDevice, renameDevice } from "../lib/actions";
@@ -42,6 +45,7 @@ import { ThisDevice } from "./ThisDevice";
 const NAV_DEVICES = 5;
 
 export function Home() {
+  const host = useHost();
   const page = useStore((s) => s.home);
   const devices = useStore((s) => s.devices);
   // 详情页上的那台被移除了（例如在别的地方）：回到全部设备
@@ -49,6 +53,9 @@ export function Home() {
   useEffect(() => {
     if (missing) store.setHome({ kind: "all" });
   }, [missing]);
+
+  // 桌面版主窗口：本机被控中时只显示这一页（见 Controlled.tsx）
+  if (WINDOW_MODE === "home" && host && host.controllers.length > 0) return <Controlled host={host} />;
 
   return (
     <div className="home">

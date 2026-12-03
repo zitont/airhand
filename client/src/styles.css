@@ -3389,3 +3389,113 @@ select.line-input {
 .start-actions .primary-btn {
   flex: 1;
 }
+
+/* ───────── 本机被控中（主窗口，见 Controlled.tsx） ───────── */
+.controlled {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+.controlled-banner {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin: 0 12px;
+  padding: 44px 48px;
+  border-radius: 16px;
+  color: #fff;
+  background: linear-gradient(135deg, #3d86ff, #2f6bff 60%, #2a5cf0);
+  box-shadow: 0 10px 30px rgba(47, 107, 255, 0.25);
+}
+.controlled-mark {
+  position: absolute;
+  right: 150px;
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0.12;
+  pointer-events: none;
+}
+.controlled-head {
+  flex: 1;
+  min-width: 0;
+}
+.controlled-head h1 {
+  margin: 0;
+  font-size: 34px;
+  font-weight: 700;
+  display: flex;
+  align-items: baseline;
+  gap: 28px;
+  flex-wrap: wrap;
+}
+.controlled-time {
+  font-size: 32px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.controlled-head p {
+  margin: 12px 0 0;
+  font-size: 16px;
+  opacity: 0.92;
+}
+.controlled-kick {
+  position: relative;
+  flex-shrink: 0;
+  height: 40px;
+  padding: 0 24px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--accent);
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+.controlled-kick:hover {
+  background: #f2f6ff;
+}
+.controlled-list {
+  padding: 28px 60px 32px;
+}
+.controlled-list h2 {
+  margin: 0 0 14px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.controlled-item {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 22px;
+  margin-bottom: 10px;
+}
+.controlled-icon {
+  width: 52px;
+  height: 52px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  color: #fff;
+  background: var(--accent);
+}
+.controlled-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.controlled-info strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+.controlled-info .tag {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--edge-2);
+  border-radius: 5px;
+}
