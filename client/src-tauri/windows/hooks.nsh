@@ -1,8 +1,12 @@
 ﻿; Airhand 安装包的附加步骤：Tauri NSIS 模板的钩子（tauri.conf.json → bundle.windows.nsis.installerHooks）。
 ;
 ; 两种安装方式（tauri.conf.json 的 installMode 是 both，用 NSIS 的 MultiUser.nsh，结果在 $MultiUser.InstallMode）：
-; * 为所有用户安装（AllUsers）：需要管理员权限，只能装在 Program Files 里（.onVerifyInstDir）。被控端作为系统服务运行，
-;   锁屏、登录界面和 UAC 确认框也能控制（src/winsvc/mod.rs）；
+; * 为所有用户安装（AllUsers）：需要管理员权限。被控端作为系统服务运行，锁屏、登录界面和 UAC 确认框也能控制
+;   （src/winsvc/mod.rs）。服务以 SYSTEM 身份运行安装目录里的程序，所以这个目录必须只有管理员改得了：
+;   默认装在 Program Files 里（本来就是这样）；也可以装在任意磁盘根目录下的一级文件夹里（例如 D:\Airhand，
+;   见 AirhandCheckInstDir），这时复制文件之前把这个文件夹的所有者和权限换成和 Program Files 一样（AirhandLockInstDir）：
+;   SYSTEM、Administrators 完全控制，Users 只能读取和运行，不继承上层目录的权限。不是升级原来那一份时这个文件夹
+;   必须不存在或者是空的，免得有人预先在里面放了程序（例如会被 airhand.exe 加载的 DLL）；
 ; * 仅为我安装（CurrentUser）：不需要管理员权限，默认装到 %LOCALAPPDATA%\Programs，不能装在 Program Files、Windows 里。
 ;   没有系统服务，被控端在托盘进程里运行（src/winsvc/user.rs）。
 ;
@@ -67,6 +71,9 @@
 Var AirhandAdmin
 ; 已经装过的那一份（卸载时：卸载程序所属的那一份）：AllUsers / CurrentUser / 空
 Var AirhandExisting
+; 已经为所有用户安装的那一份的位置（卸载信息里的 InstallLocation，带引号），没有时为空。
+; 在"已安装旧版本"页面运行旧的卸载程序之前记下：升级时它的目录里还留着 config.toml，不是空的
+Var AirhandExistingDir
 ; 1：升级前本会话里开着托盘，装好后重新打开
 Var AirhandRelaunch
 
@@ -114,8 +121,12 @@ LangString AirhandVddRemove 2052 "同时删除虚拟显示器驱动"
 LangString AirhandVddRemove 1033 "Also remove the virtual display driver"
 
 ; 选择安装目录的页面：说明两种方式各能装在哪里（不符合时"下一步"不能点，见 .onVerifyInstDir）
-LangString AirhandDirTop 2052 "为所有用户安装时只能装在 Program Files 里：Airhand 作为系统服务运行，别的位置普通用户可能改得了它的程序。仅为我安装时不能装在 Program Files 或 Windows 文件夹里：设置要保存在程序旁边。"
-LangString AirhandDirTop 1033 "For all users, Airhand must be in Program Files: it runs as a system service, and elsewhere ordinary users might be able to change it. Just for you, it can't be in Program Files or the Windows folder: its settings are saved next to it."
+LangString AirhandDirTop 2052 "为所有用户安装时可以装在 Program Files 里，或者任意磁盘根目录下的一个新的（或空的）文件夹里（例如 D:\Airhand），安装程序会把它设为只有管理员能修改。仅为我安装时不能装在 Program Files 或 Windows 文件夹里：设置要保存在程序旁边。"
+LangString AirhandDirTop 1033 "For all users, Airhand goes in Program Files, or in a new (or empty) folder directly under any drive's root (for example D:\Airhand), which Setup makes changeable by administrators only. Just for you, it can't be in Program Files or the Windows folder: its settings are saved next to it."
+LangString AirhandLockFailed 2052 "无法设置安装目录的访问权限（$0），安装程序将退出。$\r$\n$\r$\n请换一个位置，例如 Program Files。"
+LangString AirhandLockFailed 1033 "Can't set the access rights of the install folder ($0), Setup will exit.$\r$\n$\r$\nPlease choose another place, for example Program Files."
+LangString AirhandDirNotEmpty 2052 "安装目录里已经有别的文件，安装程序将退出。$\r$\n$\r$\n为所有用户安装到 Program Files 以外时，请选择磁盘根目录下一个新的或者空的文件夹。"
+LangString AirhandDirNotEmpty 1033 "The install folder already contains other files, Setup will exit.$\r$\n$\r$\nWhen installing for all users outside Program Files, please choose a new or empty folder directly under a drive's root."
 !define MUI_DIRECTORYPAGE_TEXT_TOP "$(AirhandDirTop)"
 
 ; ───────────────────────────── 安装程序 ─────────────────────────────
@@ -165,9 +176,11 @@ Function AirhandBindInstall
   Push $0
   Call AirhandCheckAdmin
   StrCpy $AirhandExisting ""
+  StrCpy $AirhandExistingDir ""
   ReadRegStr $0 HKLM "${AIRHAND_UNINSTKEY}" "UninstallString"
   ${If} $0 != ""
     StrCpy $AirhandExisting "AllUsers"
+    ReadRegStr $AirhandExistingDir HKLM "${AIRHAND_UNINSTKEY}" "InstallLocation"
     ${If} $AirhandAdmin == 1
       Call MultiUser.InstallMode.AllUsers
     ${EndIf}
@@ -244,9 +257,44 @@ FunctionEnd
   Pop $R1
   Pop $R0
 !macroend
+; $INSTDIR 在不在 Program Files 里（不是它本身）：结果在 $1（1：在）
+Function AirhandInProgramFiles
+  Push $2
+  StrCpy $1 0
+  !insertmacro AIRHAND_UNDER $2 $PROGRAMFILES64
+  ${IfThen} $2 == 1 ${|} StrCpy $1 1 ${|}
+  !insertmacro AIRHAND_UNDER $2 $PROGRAMFILES32
+  ${IfThen} $2 == 1 ${|} StrCpy $1 1 ${|}
+  Pop $2
+FunctionEnd
+
+; $INSTDIR 不存在或者是空的：结果在 $1（1：是）
+Function AirhandDirEmpty
+  Push $2
+  Push $3
+  StrCpy $1 1
+  ClearErrors
+  FindFirst $2 $3 "$INSTDIR\*"
+  ${DoWhile} $3 != ""
+    ${If} $3 != "."
+    ${AndIf} $3 != ".."
+      StrCpy $1 0
+      ${ExitDo}
+    ${EndIf}
+    FindNext $2 $3
+  ${Loop}
+  FindClose $2
+  Pop $3
+  Pop $2
+FunctionEnd
+
 ; 安装目录合不合适，结果在 $0（1：合适）：
-; * 为所有用户安装：只能在 Program Files 里。服务以 SYSTEM 身份运行这里的程序，别的位置（例如 D:\ 下新建的文件夹）
-;   普通用户可能改得了它，等于把 SYSTEM 权限送给了他们；
+; * 为所有用户安装：服务以 SYSTEM 身份运行这里的程序，普通用户必须既改不了这个目录里的文件，也换不掉这个目录本身
+;   （把它或者上面的哪一层改名挪走，再建一个同名的）。Program Files 本来就是这样。别的位置只能是磁盘根目录下的
+;   一级文件夹（例如 D:\Airhand）：NTFS 磁盘的根目录默认不让普通用户删除、改名下面的文件夹，这个文件夹本身由
+;   AirhandLockInstDir 收紧权限。更深的位置（D:\Software\Airhand）不行：上面那层可能是普通用户建的，归他所有，
+;   他能把整层换掉，而那层里还有别人的文件，安装程序不能去改它的权限。另外不能是 Windows 文件夹、网络位置，
+;   不是升级原来那一份时必须不存在或者是空的（里面可能已经有别人放的程序）；
 ; * 仅为我安装：不能在 Program Files、Windows 里。托盘要在程序旁边写 config.toml，那里没有写权限。
 ; 这里用不了 $MultiUser.InstallMode（见文件开头）：为所有用户安装时 MultiUser 把 shell 变量切换成所有用户的，
 ; $APPDATA 就和环境变量 APPDATA 不一样了
@@ -254,11 +302,25 @@ Function AirhandCheckInstDir
   Push $1
   ReadEnvStr $1 APPDATA
   ${If} $1 != $APPDATA
-    StrCpy $0 0
-    !insertmacro AIRHAND_UNDER $1 $PROGRAMFILES64
-    ${IfThen} $1 == 1 ${|} StrCpy $0 1 ${|}
-    !insertmacro AIRHAND_UNDER $1 $PROGRAMFILES32
-    ${IfThen} $1 == 1 ${|} StrCpy $0 1 ${|}
+    StrCpy $0 1
+    Call AirhandInProgramFiles
+    ${If} $1 != 1
+    ${AndIf} '"$INSTDIR"' != $AirhandExistingDir
+      ; 网络位置（\\server\share\...）：里面的文件归那台服务器管，这台电脑的管理员说了不算
+      StrCpy $1 $INSTDIR 2
+      ${IfThen} $1 == "\\" ${|} StrCpy $0 0 ${|}
+      ; 磁盘根目录下的一级文件夹：上一层是 X: 或者 X:\（磁盘根目录本身也不行）
+      StrLen $1 $INSTDIR
+      ${IfThen} $1 <= 3 ${|} StrCpy $0 0 ${|}
+      ${GetParent} $INSTDIR $1
+      StrLen $1 $1
+      ${IfThen} $1 > 3 ${|} StrCpy $0 0 ${|}
+      ${IfThen} $INSTDIR == $WINDIR ${|} StrCpy $0 0 ${|}
+      ${If} $0 == 1
+        Call AirhandDirEmpty
+        ${IfThen} $1 != 1 ${|} StrCpy $0 0 ${|}
+      ${EndIf}
+    ${EndIf}
   ${Else}
     StrCpy $0 1
     !insertmacro AIRHAND_UNDER $1 $PROGRAMFILES64
@@ -271,6 +333,51 @@ Function AirhandCheckInstDir
   Pop $1
 FunctionEnd
 
+; 为所有用户安装、不在 Program Files 里：复制文件之前把安装目录的所有者和权限换成和 Program Files 一样（见文件开头）。
+; 用一份完整的安全描述符一次换掉（SetFileSecurityW），中间没有权限放开的时候：
+; 所有者 Administrators（原来的所有者是建这个目录的人，所有者总能改权限）；SYSTEM、Administrators 完全控制，
+; Users 读取和运行（0x1200a9），都继承给里面的文件和子目录；不再继承上层目录的权限（P）。
+; 之后再看一次目录是不是空的：检查和收紧之间可能有人放进了文件。不合适就退出，什么都不复制
+; （AirhandQuitBeforeInstall：空着的目录删掉，有别人的文件时留着不动）
+Function AirhandLockInstDir
+  Push $0
+  Push $1
+  Push $2
+  Call AirhandInProgramFiles
+  ${If} $1 != 1
+    DetailPrint "Restricting access to $INSTDIR…"
+    CreateDirectory $INSTDIR
+    StrCpy $2 "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
+    StrCpy $1 0
+    ; SDDL_REVISION_1
+    System::Call 'advapi32::ConvertStringSecurityDescriptorToSecurityDescriptorW(w r2, i 1, *p .r1, p 0) i .r0'
+    ${If} $0 <> 0
+      ; OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION
+      System::Call 'advapi32::SetFileSecurityW(w "$INSTDIR", i 0x80000005, p r1) i .r0 ?e'
+      Pop $2
+      System::Call 'kernel32::LocalFree(p r1)'
+    ${Else}
+      StrCpy $2 "SDDL"
+    ${EndIf}
+    ${If} $0 == 0
+      StrCpy $0 $2
+      MessageBox MB_ICONSTOP "$(AirhandLockFailed)" /SD IDOK
+      SetErrorLevel 5 ; ERROR_ACCESS_DENIED
+      Call AirhandQuitBeforeInstall
+    ${EndIf}
+    ${If} '"$INSTDIR"' != $AirhandExistingDir
+      Call AirhandDirEmpty
+      ${If} $1 != 1
+        MessageBox MB_ICONSTOP "$(AirhandDirNotEmpty)" /SD IDOK
+        SetErrorLevel 145 ; ERROR_DIR_NOT_EMPTY
+        Call AirhandQuitBeforeInstall
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
 
 ; 选择安装目录的页面上每改一次目录就检查一次，不合适时"下一步"不能点
 Function .onVerifyInstDir
@@ -364,6 +471,9 @@ FunctionEnd
     SetOutPath $INSTDIR
     Call AirhandCheckRunning
   ${EndIf}
+  ${If} $MultiUser.InstallMode == "AllUsers"
+    Call AirhandLockInstDir
+  ${EndIf}
   ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
     DetailPrint "Stopping Airhand…"
     nsExec::ExecToLog '"$INSTDIR\${MAINBINARYNAME}.exe" --stop'
@@ -417,9 +527,10 @@ FunctionEnd
     ${EndIf}
   ${EndIf}
   ; 升级前本会话里开着托盘：以登录的用户的身份重新打开（不是提升了权限的安装程序的身份）。
-  ; 完成页上勾着"运行 Airhand"的话还会再打开一次，单实例只留一个
+  ; 只回到托盘里（--background），不打开控制台：升级前它可能就只在托盘里（远程帮别人升级时更是这样）。
+  ; 完成页上勾着"运行 Airhand"的话还会再打开一次（没有 --background），正在运行的这个随之打开控制台
   ${If} $AirhandRelaunch = 1
-    nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
+    nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" "--background"
   ${EndIf}
 !macroend
 

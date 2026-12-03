@@ -1,7 +1,7 @@
 //! Windows 安装版：被控端作为系统服务运行。
 //!
 //! 安装包（NSIS，钩子见 `windows/hooks.nsh`）可以为所有用户安装，或者仅为当前用户安装（见 [`user`]：没有系统服务，
-//! 被控端在托盘进程里运行）。为所有用户安装时把 airhand.exe 装进 Program Files，然后运行 `airhand.exe --install`
+//! 被控端在托盘进程里运行）。为所有用户安装时把 airhand.exe 装进 Program Files（或者磁盘根目录下一个只有管理员能修改的文件夹），然后运行 `airhand.exe --install`
 //! 注册系统服务 `Airhand`。同一个 airhand.exe 按命令行参数扮演不同的角色：
 //!
 //! | 参数 | 角色 | 身份 / 会话 |
@@ -28,7 +28,8 @@
 //!   （`HKLM\...\Run` 里的 `Airhand`）。在任务管理器的"启动应用"里禁用过它的话，托盘里打开时一并恢复
 //!   （见 [`STARTUP_APPROVED_KEY`]）；
 //! * 卸载（`--uninstall`）删除服务和这个启动项，安装目录里的文件（包括 config.toml）由卸载程序删除；
-//! * 服务以 SYSTEM 身份运行安装目录里的程序，所以为所有用户安装时安装包只允许装在 Program Files 里（普通用户改不了）。
+//! * 服务以 SYSTEM 身份运行安装目录里的程序，所以为所有用户安装时安装包只允许装在 Program Files 里，或者磁盘根目录下
+//!   一个新的（或空的）文件夹里，复制文件之前把它设为只有 SYSTEM 和管理员能修改（见 `windows/hooks.nsh`），普通用户改不了。
 //!
 //! 服务和被控端没有控制台，日志写到 Windows 调试输出（`OutputDebugString`），用 Sysinternals 的 DebugView
 //! （勾选 Capture Global Win32）查看；日志级别同样由 `AIRHAND_LOG` 控制。
@@ -444,14 +445,15 @@ fn forget_startup_disabled(root: HKEY) -> Result<()> {
     Ok(())
 }
 
-/// 登录时启动托盘（所有用户）
+/// 登录时启动托盘（所有用户）。带着 [`crate::BACKGROUND_ARG`]：自动启动的只在托盘里，不打开控制台。
+/// 以前的版本写的没有这个参数，升级时 `--install` 重新写一遍
 fn set_run_key(on: bool) -> Result<()> {
     let key = HSTRING::from(RUN_KEY);
     let name = HSTRING::from(SERVICE_NAME);
     unsafe {
         if on {
             let exe = std::env::current_exe()?;
-            let value: Vec<u16> = format!("\"{}\"", exe.display())
+            let value: Vec<u16> = format!("\"{}\" {}", exe.display(), crate::BACKGROUND_ARG)
                 .encode_utf16()
                 .chain([0])
                 .collect();

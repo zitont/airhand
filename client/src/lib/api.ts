@@ -514,6 +514,48 @@ export interface Backend {
   readonly updates?: Updates;
   /** 改中转服务器的设置（只有桌面版） */
   readonly serverSettings?: ServerSettings;
+  /** 本机（被控端）的状态和操作（只有桌面版） */
+  readonly host?: HostPanel;
+}
+
+/** 正在控制本机的控制端（与 Rust 的 ControllerView 对应） */
+export interface HostController {
+  /** 对方的计算机名，不知道时为空 */
+  name: string;
+  ip: string;
+  /** 安全码：对方的控制端上显示的是同一个，可以核对一下（端到端握手之后才有） */
+  safety: string | null;
+}
+
+/** 本机（被控端）的状态，与 Rust 的 HostView 对应（桌面版的控制台首页） */
+export interface HostView {
+  /**
+   * 本机的被控端为什么不在：null = 在运行；Windows 安装版还没连上服务里的被控端时：
+   * notRunning = 服务没有运行，elsewhere = 在屏幕前的另一个用户那里运行，starting = 正在启动
+   */
+  unavailable: "notRunning" | "elsewhere" | "starting" | null;
+  /** 本机的被控端和服务器之间的连接 */
+  server: ServerState;
+  /** 控制码（6 位数字），连上服务器之前为 null */
+  code: string | null;
+  /** 配对码（6 位数字），还不知道时为 null */
+  pairing: string | null;
+  /** 有人多次输错配对码，配对暂停了：换一个配对码才恢复 */
+  pairingLocked: boolean;
+  /** 配对过的控制端有几个 */
+  paired: number;
+  controllers: HostController[];
+}
+
+/** 对本机的操作，和托盘菜单里的一样。startService 只有 Windows 安装版有 */
+export type HostAction = "kickAll" | "newCode" | "newPairing" | "forgetPaired" | "startService";
+
+/** 本机（被控端）：只有桌面版（网页控制台运行在服务器上，没有"本机"） */
+export interface HostPanel {
+  status(): Promise<HostView>;
+  /** 返回取消订阅的函数 */
+  onChanged(cb: (h: HostView) => void): () => void;
+  act(action: HostAction): Promise<void>;
 }
 
 /** 无边框窗口的操作。拖动和双击最大化由 Tauri 按 data-tauri-drag-region 处理 */

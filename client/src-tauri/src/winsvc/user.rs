@@ -121,7 +121,8 @@ pub fn choose_autostart(on: bool) -> Result<()> {
     Ok(())
 }
 
-/// 登录时自动启动：本用户的 `HKCU\...\Run` 里的 `Airhand`
+/// 登录时自动启动：本用户的 `HKCU\...\Run` 里的 `Airhand`。带着 [`crate::BACKGROUND_ARG`]：自动启动的只在托盘里，
+/// 不打开控制台（以前的版本写的没有这个参数，托盘每次启动时按 config.toml 同步，会重新写一遍）
 pub fn apply_autostart(on: bool) -> Result<()> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     if on {
@@ -129,8 +130,11 @@ pub fn apply_autostart(on: bool) -> Result<()> {
         let (run, _) = hkcu
             .create_subkey(RUN_KEY)
             .context("can't open the Run key")?;
-        run.set_value(SERVICE_NAME, &format!("\"{}\"", exe.display()))
-            .context("can't write the Run key")?;
+        run.set_value(
+            SERVICE_NAME,
+            &format!("\"{}\" {}", exe.display(), crate::BACKGROUND_ARG),
+        )
+        .context("can't write the Run key")?;
     } else {
         let r = hkcu
             .open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)

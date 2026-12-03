@@ -114,7 +114,7 @@ export default {
 
   // 新建连接
   "connect.title": "连接到远程电脑",
-  "connect.hint": "打开对方电脑上 Airhand 托盘图标的菜单（Windows 在右下角点右键，macOS 在屏幕顶部的菜单栏），即可看到 6 位控制码",
+  "connect.hint": "对方打开 Airhand，首页上就有 6 位控制码（也在托盘图标的菜单里）",
   "connect.prefer": "优先使用 {codec}",
   "connect.busy": "正在连接…",
   "connect.waitServer": "等待服务器连接…",
@@ -139,6 +139,34 @@ export default {
   "devices.undo": "撤销",
   "devices.open": "已打开",
   "devices.known": "我的设备：{name}",
+
+  // 首页的"本机"（桌面版，见 ThisDevice）
+  "host.title": "本机",
+  "host.code": "本机控制码",
+  "host.pairing": "配对码",
+  "host.copy": "复制",
+  "host.copied": "已复制",
+  "host.show": "显示配对码",
+  "host.hide": "隐藏配对码",
+  "host.newCode": "更换",
+  "host.newCodeHint": "换一个控制码：旧码立即失效，配对过的控制端也要重新输入配对码",
+  "host.newPairing": "更换",
+  "host.pairingLocked": "有人多次输错，配对已暂停，更换配对码后恢复",
+  "host.confirmAgain": "再点一次确认",
+  "host.controlled": "被控中 · {n} 个控制端正在控制本机",
+  "host.unknownDevice": "未知设备",
+  "host.safety": "安全码",
+  "host.kickAll": "断开所有远控",
+  "host.idle": "把控制码和配对码告诉对方，对方就能连上本机",
+  "host.idlePaired": "把控制码告诉对方就能连上本机（已配对的 {n} 个控制端不用再输配对码）",
+  "host.forgetPaired": "忘掉已配对的 {n} 个控制端",
+  "host.unavailable.notRunning": "未运行",
+  "host.unavailable.starting": "启动中",
+  "host.unavailable.elsewhere": "在别的用户那里",
+  "host.unavailableHint.notRunning": "被控端服务没有运行，本机现在不能被远程控制。",
+  "host.unavailableHint.starting": "被控端服务正在启动…",
+  "host.unavailableHint.elsewhere": "被控端正在屏幕前的另一个用户那里运行，控制码和配对码在那个用户的 Airhand 里。",
+  "host.startService": "启动被控端服务",
 
   // 画质预设
   "preset.saver": "省流",

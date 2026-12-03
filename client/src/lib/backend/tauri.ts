@@ -6,7 +6,18 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Backend, PopoutFrames, SavedDevice, ServerConfig, ServerSettings, UpdateStatus, Updates, WindowFrame } from "../api";
+import type {
+  Backend,
+  HostPanel,
+  HostView,
+  PopoutFrames,
+  SavedDevice,
+  ServerConfig,
+  ServerSettings,
+  UpdateStatus,
+  Updates,
+  WindowFrame,
+} from "../api";
 import { ConsoleLink } from "../console";
 import type { Lang } from "../i18n";
 
@@ -61,12 +72,20 @@ const serverSettings: ServerSettings = {
   set: (server, fingerprint) => invoke<ServerConfig>("set_server_config", { server, fingerprint }),
 };
 
+/** 本机（被控端，见 src-tauri/src/lib.rs 的 HostView）：托盘菜单里的操作也会发 host-changed */
+const host: HostPanel = {
+  status: () => invoke<HostView>("host_status"),
+  onChanged: (cb) => unlistenLater(listen<HostView>("host-changed", (e) => cb(e.payload))),
+  act: (action) => invoke<void>("host_action", { action }),
+};
+
 class DesktopConsole extends ConsoleLink implements Backend {
   readonly kind = "desktop" as const;
   readonly frame = windowFrame();
   readonly popouts = popoutFrames;
   readonly updates = updates;
   readonly serverSettings = serverSettings;
+  readonly host = host;
 
   constructor() {
     super(() => invoke<string>("console_url"));

@@ -61,6 +61,12 @@ use status::StatusHub;
 
 const CONSOLE: &str = "main";
 
+/// 开机 / 登录时自动启动用的命令行参数：只在托盘里运行，不打开控制台。
+/// 用户自己打开 Airhand（双击图标、开始菜单、安装完成时）没有这个参数，启动后打开控制台。
+/// Windows 的启动项（`winsvc::set_run_key`、`winsvc::user::apply_autostart`）、安装包升级后重新打开托盘时
+/// （`windows/hooks.nsh`）带着它；macOS 的登录项带不了参数，见 [`run`]
+pub(crate) const BACKGROUND_ARG: &str = "--background";
+
 /// 正在退出（或卸载）：不再弹提示（见 `clipfiles::macos`）
 static EXITING: AtomicBool = AtomicBool::new(false);
 
@@ -814,6 +820,93 @@ fn update_set_auto_check(app: AppHandle, on: bool) {
     set_update_prefs(&app, None, Some(on));
 }
 
+/// 控制台首页上显示的本机（被控端）状态：控制码、配对码、谁正在控制本机。
+/// 之后的变化是 `host-changed` 事件（见 [`run`] 里的状态监视）
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HostView {
+    /// 本机的被控端为什么不在：`null` = 在运行（下面的内容有效）；Windows 安装版还没连上服务里的被控端时：
+    /// `notRunning` 服务没有运行、`elsewhere` 在屏幕前的另一个用户那里运行、`starting` 正在启动
+    unavailable: Option<&'static str>,
+    server: airhand_link::ServerState,
+    /// 控制码（6 位数字），连上服务器之前为 `null`
+    code: Option<String>,
+    /// 配对码（6 位数字），还不知道时为 `null`
+    pairing: Option<String>,
+    /// 有人多次输错配对码，配对暂停了：换一个配对码才恢复
+    pairing_locked: bool,
+    /// 配对过的控制端有几个
+    paired: usize,
+    /// 正在控制本机的控制端
+    controllers: Vec<ControllerView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ControllerView {
+    /// 对方的计算机名，不知道时为空
+    name: String,
+    ip: String,
+    /// 安全码（端到端握手之后才有）：控制端显示的是同一个，两边的人可以对一下
+    safety: Option<String>,
+}
+
+fn host_view(st: &status::AppStatus) -> HostView {
+    let unavailable = st.service.and_then(|svc| {
+        if svc.connected {
+            None
+        } else if !svc.running {
+            Some("notRunning")
+        } else if svc.elsewhere {
+            Some("elsewhere")
+        } else {
+            Some("starting")
+        }
+    });
+    let h = &st.host;
+    let connected = matches!(h.server, airhand_link::ServerState::Connected);
+    HostView {
+        unavailable,
+        server: h.server.clone(),
+        code: h.code.filter(|_| connected).map(|c| format!("{c:06}")),
+        pairing: h.pairing.clone(),
+        pairing_locked: h.pairing_locked,
+        paired: h.paired,
+        controllers: h
+            .controllers
+            .iter()
+            .map(|c| ControllerView {
+                name: c.peer.name.clone(),
+                ip: c.peer.ip.to_string(),
+                safety: c.safety.clone(),
+            })
+            .collect(),
+    }
+}
+
+#[tauri::command]
+fn host_status(state: tauri::State<'_, AppState>) -> HostView {
+    host_view(&state.hub.borrow())
+}
+
+/// 控制台首页上对本机的操作，和托盘菜单里的一样（见 [`on_menu`]）：
+/// `kickAll` 断开所有控制端、`newCode` 更换控制码、`newPairing` 更换配对码、`forgetPaired` 忘掉配对过的控制端、
+/// `startService` 启动被控端服务（Windows 安装版）
+#[tauri::command]
+fn host_action(app: AppHandle, action: String) -> Result<(), Problem> {
+    let id = match action.as_str() {
+        "kickAll" => "kick_all",
+        "newCode" => "new_code",
+        "newPairing" => "new_pairing",
+        "forgetPaired" => "forget_paired",
+        #[cfg(windows)]
+        "startService" => "start_service",
+        other => return Err(Problem::failed(format!("unknown host action {other:?}"))),
+    };
+    on_menu(&app, id);
+    Ok(())
+}
+
 // ───────────────────────────── 入口 ─────────────────────────────
 
 pub fn run() {
@@ -861,8 +954,16 @@ pub fn run() {
     let update_target = update::Target::detect(service_mode, user_install);
     #[cfg(not(windows))]
     let update_target = update::Target::detect(service_mode, false);
+    // 开机 / 登录时自动启动的只在托盘里运行；用户自己打开的启动后打开控制台（见 BACKGROUND_ARG）。
+    // macOS 的登录项带不了参数，分不出是不是用户打开的，启动时照旧只在菜单栏里；
+    // 已经在运行时再打开它，系统通知正在运行的这个（RunEvent::Reopen），那时打开控制台
+    let background = std::env::args().skip(1).any(|a| a == BACKGROUND_ARG);
+    let show_console_at_start = !background && !cfg!(target_os = "macos");
     let Some(instance) = single_instance::acquire() else {
-        // 已经有一个实例在运行（托盘里），直接退出
+        // 已经有一个实例在运行（托盘里）：用户又打开了一次的话请它打开控制台，然后退出
+        if !background {
+            single_instance::activate_running();
+        }
         return;
     };
     // 配置文件由本进程维护（Windows 安装版由服务里的被控端维护，见 winsvc::agent）：
@@ -940,6 +1041,8 @@ pub fn run() {
             update_open_page,
             update_set_channel,
             update_set_auto_check,
+            host_status,
+            host_action,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -977,7 +1080,8 @@ pub fn run() {
             if let Some(u) = update::start(hub.clone(), update_target, move || h.exit(0)) {
                 let _ = app.state::<AppState>().updater.set(u);
             }
-            if dev_controller {
+            // 用户自己打开的（不是开机 / 登录时自动启动的）：打开控制台，不用再去托盘里找
+            if dev_controller || show_console_at_start {
                 open_console(&handle);
             }
             #[cfg(target_os = "macos")]
@@ -995,9 +1099,15 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 let mut lang = None;
                 let mut update = None;
+                let mut host = None;
                 loop {
                     let st = rx.borrow_and_update().clone();
                     tray::refresh(&handle, &st);
+                    let view = host_view(&st);
+                    if host.as_ref() != Some(&view) {
+                        let _ = handle.emit_to(CONSOLE, "host-changed", &view);
+                        host = Some(view);
+                    }
                     let cur = i18n::current();
                     if lang.replace(cur) != Some(cur) {
                         if let Some(w) = handle.get_webview_window(CONSOLE) {
@@ -1023,6 +1133,14 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("can't initialize Tauri");
+    // 再次打开 Airhand（已经在运行）：打开控制台，已经开着的话带到前台
+    {
+        let handle = app.handle().clone();
+        instance.on_activate(move || {
+            let h = handle.clone();
+            let _ = handle.run_on_main_thread(move || open_console(&h));
+        });
+    }
     // 单实例一直占到进程退出。仅为当前用户安装时交给下面的检查：运行中别的用户为所有用户安装了 Airhand 的话，
     // 这一份让开，那时提前放开
     #[cfg(windows)]
@@ -1047,6 +1165,9 @@ pub fn run() {
         RunEvent::ExitRequested {
             code: None, api, ..
         } => api.prevent_exit(),
+        // macOS：已经在运行时又打开了 Airhand（访达、启动台、程序坞）：打开控制台
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => open_console(app),
         RunEvent::Exit => {
             EXITING.store(true, Ordering::Release);
             let state = app.state::<AppState>();
