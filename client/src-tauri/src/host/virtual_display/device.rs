@@ -411,8 +411,8 @@ fn remove_device() -> Result<()> {
         .context("removing the virtual display device")
 }
 
-/// 驱动在驱动库里的名字（`oem12.inf`）：设备的驱动键里的 `InfPath`
-fn driver_inf() -> Option<String> {
+/// 设备的驱动键（`SYSTEM\CurrentControlSet\Control\Class\{GUID}\0001`）里的一个值
+fn driver_value(name: &str) -> Option<String> {
     let (set, data) = open().ok()?;
     let key = string_property(*set, &data, SPDRP_DRIVER)
         .into_iter()
@@ -422,8 +422,38 @@ fn driver_inf() -> Option<String> {
             format!(r"SYSTEM\CurrentControlSet\Control\Class\{key}"),
             KEY_READ,
         )
-        .and_then(|k| k.get_value::<String, _>("InfPath"))
+        .and_then(|k| k.get_value::<String, _>(name))
         .ok()
+}
+
+/// 驱动在驱动库里的名字（`oem12.inf`）：设备的驱动键里的 `InfPath`
+fn driver_inf() -> Option<String> {
+    driver_value("InfPath")
+}
+
+/// INF 文件的文字：UTF-16（带 BOM，随包带的 MttVDD.inf 就是）或者 UTF-8 / ASCII
+fn decode_inf(bytes: &[u8]) -> String {
+    match bytes {
+        [0xFF, 0xFE, rest @ ..] => String::from_utf16_lossy(
+            &rest
+                .chunks_exact(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .collect::<Vec<_>>(),
+        ),
+        _ => String::from_utf8_lossy(bytes).into_owned(),
+    }
+}
+
+/// INF 里 `DriverVer = 12/24/2024,11.30.4.434` 的版本号（`11.30.4.434`）
+fn inf_version(inf: &str) -> Option<String> {
+    inf.lines().find_map(|line| {
+        let (key, value) = line.split_once('=')?;
+        if !key.trim().eq_ignore_ascii_case("DriverVer") {
+            return None;
+        }
+        let version = value.split(';').next()?.split(',').nth(1)?.trim();
+        (!version.is_empty()).then(|| version.to_owned())
+    })
 }
 
 /// 用户在 Windows 的"要安装这个设备软件吗"里选了不安装（或者关掉了它）
@@ -451,6 +481,22 @@ pub fn install(inf: &Path) -> Result<Installed> {
         .context("writing the driver's settings path")?;
     // 新建的设备一开始就是停用的（见 create_device）；升级时设备本来就停用着，装驱动不会启动它
     let created = create_device()?;
+    // 已经装着同一个版本的驱动（升级 Airhand，驱动没变）：不再装一遍。装显示驱动时 Windows 会重新枚举显卡，
+    // 屏幕会黑一下，哪怕设备停用着
+    let bundled = std::fs::read(inf)
+        .ok()
+        .and_then(|bytes| inf_version(&decode_inf(&bytes)));
+    let installed = if created {
+        None
+    } else {
+        driver_value("DriverVersion")
+    };
+    if bundled.is_some() && bundled == installed {
+        info!(version = ?installed, "the virtual display driver is up to date");
+        disable_if_enabled()?;
+        record_installed()?;
+        return Ok(Installed::Done);
+    }
     let mut reboot = BOOL::default();
     let r = unsafe {
         UpdateDriverForPlugAndPlayDevicesW(
@@ -476,16 +522,30 @@ pub fn install(inf: &Path) -> Result<Installed> {
             return Err(e).context("installing the virtual display driver");
         }
     }
-    set_enabled(false)?;
-    let (record, _) = RegKey::predef(HKEY_LOCAL_MACHINE)
-        .create_subkey(RECORD)
-        .context("recording the virtual display")?;
-    record.set_value("Instance", &INSTANCE)?;
+    disable_if_enabled()?;
+    record_installed()?;
     if reboot.as_bool() {
         warn!("Windows needs a restart to finish installing the virtual display driver");
     }
     info!(inf = ?driver_inf(), "the virtual display driver is installed");
     Ok(Installed::Done)
+}
+
+/// 停用设备（已经停用着就什么也不做：不必要的停用也可能让 Windows 重新排一次显示器）
+fn disable_if_enabled() -> Result<()> {
+    if enabled().unwrap_or(true) {
+        set_enabled(false)?;
+    }
+    Ok(())
+}
+
+/// 记下这是 Airhand 装的设备
+fn record_installed() -> Result<()> {
+    let (record, _) = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .create_subkey(RECORD)
+        .context("recording the virtual display")?;
+    record.set_value("Instance", &INSTANCE)?;
+    Ok(())
 }
 
 /// `--uninstall-vdd`：删掉 Airhand 装的设备、驱动和设置（卸载时用户勾选了的话）。不是 Airhand 装的什么也不动
@@ -540,6 +600,20 @@ pub fn uninstall() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_driver_version_from_the_inf() {
+        let inf = "[Version]\r\nSignature=\"$Windows NT$\"\r\nDriverVer = 12/24/2024,11.30.4.434 ; comment\r\n";
+        assert_eq!(inf_version(inf).as_deref(), Some("11.30.4.434"));
+        assert_eq!(inf_version("[Version]\nClass=Display\n"), None);
+        // 随包带的 INF 是 UTF-16（带 BOM）
+        let utf16: Vec<u8> = [0xFF, 0xFE]
+            .into_iter()
+            .chain(inf.encode_utf16().flat_map(u16::to_le_bytes))
+            .collect();
+        assert_eq!(decode_inf(&utf16), inf);
+        assert_eq!(decode_inf(inf.as_bytes()), inf);
+    }
 
     /// 想要的分辨率排第一（驱动把第一个当作首选），常见的分辨率不重复，没有全局的刷新率
     #[test]
