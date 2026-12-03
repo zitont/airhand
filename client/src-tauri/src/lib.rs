@@ -33,6 +33,7 @@ pub mod host;
 mod login_item;
 mod pointer;
 mod popout;
+mod session_window;
 mod single_instance;
 pub mod status;
 mod sysinfo;
@@ -245,48 +246,7 @@ fn show_console_window(app: &AppHandle) {
     let app = app.clone();
     // Windows 上在主线程同步创建 WebView2 可能死锁，放到异步任务中创建
     tauri::async_runtime::spawn(async move {
-        let handle = app.clone();
-        let builder =
-            WebviewWindowBuilder::new(&app, CONSOLE, WebviewUrl::App("index.html".into()))
-                // 把对方的一个显示器放到单独的窗口里（见 popout）
-                .on_new_window(move |url, features| popout::on_new_window(&handle, url, features));
-        // WebView2 / WebKitGTK 需要一个数据目录（放在临时目录里，用完删除，见 ephemeral）；
-        // macOS 的 WKWebView 没有这个概念，隐私模式下不保存网页数据（WebKit 自己在系统临时目录里建的目录见 ephemeral）
-        #[cfg(not(target_os = "macos"))]
-        let builder = {
-            let dir = ephemeral::new_dir();
-            app.state::<AppState>()
-                .webview_dirs
-                .lock()
-                .unwrap()
-                .push(dir.clone());
-            builder.data_directory(dir)
-        };
-        let builder = builder
-            .title(console_title())
-            // 首屏就用当前语言（之后的切换通过 lang-changed 事件通知）
-            .initialization_script(format!(
-                "window.__AIRHAND_LANG__ = {:?};",
-                i18n::current().code()
-            ))
-            .inner_size(1360.0, 860.0)
-            .min_inner_size(820.0, 560.0)
-            .center()
-            .incognito(true)
-            .disable_drag_drop_handler()
-            .background_color(tauri::window::Color(9, 11, 16, 255))
-            .theme(Some(tauri::Theme::Dark));
-        // 无边框：标题栏就是控制台顶部的标签栏（拖动、双击最大化、窗口按钮都由界面处理）。
-        // macOS 保留系统的红绿灯按钮，叠在标签栏左侧（垂直居中于 40px 高的标签栏）
-        #[cfg(target_os = "macos")]
-        let builder = builder
-            .title_bar_style(tauri::TitleBarStyle::Overlay)
-            .hidden_title(true)
-            .traffic_light_position(tauri::LogicalPosition::new(16.0, 22.0));
-        #[cfg(not(target_os = "macos"))]
-        let builder = builder.decorations(false);
-        let built = builder.build();
-        match built {
+        match build_console_window(&app, CONSOLE, console_title(), None) {
             Ok(w) => {
                 let _ = w.set_focus();
             }
@@ -296,6 +256,68 @@ fn show_console_window(app: &AppHandle) {
             .console_opening
             .store(false, Ordering::Release);
     });
+}
+
+/// 建一个控制台的窗口：主窗口（[`CONSOLE`]，首页，固定大小）或者一台电脑的远程画面（[`session_window`]，
+/// `boot` 是交给界面的连接参数）。两种都是同一个界面、各自连一条控制台的 WebSocket（见 [`console`]）
+pub(crate) fn build_console_window(
+    app: &AppHandle,
+    label: &str,
+    title: String,
+    boot: Option<String>,
+) -> tauri::Result<tauri::WebviewWindow> {
+    let handle = app.clone();
+    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+        // 把对方的一个显示器放到单独的窗口里（见 popout）
+        .on_new_window(move |url, features| popout::on_new_window(&handle, url, features));
+    // WebView2 / WebKitGTK 需要一个数据目录（放在临时目录里，用完删除，见 ephemeral）；
+    // macOS 的 WKWebView 没有这个概念，隐私模式下不保存网页数据（WebKit 自己在系统临时目录里建的目录见 ephemeral）
+    #[cfg(not(target_os = "macos"))]
+    let builder = {
+        let dir = ephemeral::new_dir();
+        app.state::<AppState>()
+            .webview_dirs
+            .lock()
+            .unwrap()
+            .push(dir.clone());
+        builder.data_directory(dir)
+    };
+    // 首屏就用当前语言（之后的切换通过 lang-changed 事件通知）；远程画面的窗口还带着要连哪台电脑
+    let mut script = format!("window.__AIRHAND_LANG__ = {:?};", i18n::current().code());
+    if let Some(boot) = boot {
+        script.push_str(&format!("window.__AIRHAND_SESSION__ = {boot};"));
+    }
+    let builder = builder
+        .title(title)
+        .initialization_script(script)
+        .center()
+        .incognito(true)
+        .disable_drag_drop_handler();
+    // 主窗口：固定大小、浅色（只有首页）；远程画面的窗口：能调大小、最大化、全屏，深色
+    let builder = if label == CONSOLE {
+        builder
+            .inner_size(1080.0, 720.0)
+            .resizable(false)
+            .maximizable(false)
+            .background_color(tauri::window::Color(244, 246, 250, 255))
+            .theme(Some(tauri::Theme::Light))
+    } else {
+        builder
+            .inner_size(1360.0, 860.0)
+            .min_inner_size(820.0, 560.0)
+            .background_color(tauri::window::Color(9, 11, 16, 255))
+            .theme(Some(tauri::Theme::Dark))
+    };
+    // 无边框：标题栏由界面画（拖动、双击最大化、窗口按钮都由界面处理）。
+    // macOS 保留系统的红绿灯按钮，叠在标题栏左侧（垂直居中于 40px 高的标题栏）
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(16.0, 22.0));
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false);
+    builder.build()
 }
 
 fn console_title() -> String {
@@ -371,10 +393,20 @@ fn save_update_prefs(state: &AppState, channel: update::Channel, check: bool) {
     });
 }
 
-fn on_console_destroyed(app: &AppHandle) {
-    // 关掉控制台：控制端服务和它的会话停下。被控端照常运行
+/// 主窗口或者远程画面的窗口关掉了：它的弹出窗口一起关；控制台的窗口都关掉了才停下控制端服务
+fn on_console_destroyed(app: &AppHandle, label: &str) {
+    // 弹出窗口里的画面是打开它的那个窗口画的，那个窗口没了它们也就没用了
+    popout::close_owned_by(app, label);
+    session_window::changed(app);
+    if app
+        .webview_windows()
+        .keys()
+        .any(|l| l != label && (l == CONSOLE || session_window::is_session(l)))
+    {
+        return;
+    }
+    // 都关掉了：控制端服务和它的会话停下。被控端照常运行
     set_console_service(app, false);
-    // 弹出窗口里的画面是控制台画的，控制台没了它们也就没用了
     popout::close_all(app);
     #[cfg(target_os = "macos")]
     {
@@ -610,13 +642,27 @@ async fn devices_load() -> Vec<devices::Device> {
         .unwrap_or_default()
 }
 
-/// 保存我的设备（控制台传来整个列表）
+/// 保存我的设备（控制台传来整个列表）。别的窗口（主窗口、别的远程画面窗口）收到 devices-changed 重新读
 #[tauri::command]
-#[cfg_attr(not(windows), allow(unused_variables))]
 async fn devices_save(
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, AppState>,
     devices: Vec<devices::Device>,
 ) -> Result<(), Problem> {
+    let r = save_devices(&state, devices).await;
+    if r.is_ok() {
+        let from = window.label().to_owned();
+        let _ = window.emit_filter(
+            "devices-changed",
+            (),
+            |t| !matches!(t, tauri::EventTarget::WebviewWindow { label } if *label == from),
+        );
+    }
+    r
+}
+
+#[cfg_attr(not(windows), allow(unused_variables))]
+async fn save_devices(state: &AppState, devices: Vec<devices::Device>) -> Result<(), Problem> {
     let list = tauri::async_runtime::spawn_blocking(move || devices::for_file(devices))
         .await
         .map_err(Problem::failed)?
@@ -1043,6 +1089,8 @@ pub fn run() {
             update_set_auto_check,
             host_status,
             host_action,
+            session_window::session_open,
+            session_window::session_windows,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -1113,7 +1161,8 @@ pub fn run() {
                         if let Some(w) = handle.get_webview_window(CONSOLE) {
                             let _ = w.set_title(&console_title());
                         }
-                        let _ = handle.emit_to(CONSOLE, "lang-changed", cur);
+                        // 远程画面的窗口也跟着换
+                        let _ = handle.emit("lang-changed", cur);
                     }
                     if update.as_ref() != Some(&st.update) {
                         let _ = handle.emit_to(CONSOLE, "update-changed", &st.update);
@@ -1127,8 +1176,11 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label() == CONSOLE && matches!(event, WindowEvent::Destroyed) {
-                on_console_destroyed(window.app_handle());
+            let label = window.label();
+            if (label == CONSOLE || session_window::is_session(label))
+                && matches!(event, WindowEvent::Destroyed)
+            {
+                on_console_destroyed(window.app_handle(), label);
             }
         })
         .build(tauri::generate_context!())

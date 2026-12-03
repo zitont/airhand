@@ -24,6 +24,7 @@ export default {
   "window.maximize": "最大化",
   "window.restore": "向下还原",
   "window.close": "关闭控制台",
+  "window.closeWindow": "关闭窗口",
   // 服务器状态（标签栏右侧）
   "server.title": "中转服务器",
   "server.connected": "服务器已连接",
@@ -154,6 +155,7 @@ export default {
   "device.name": "设备名",
   "device.os": "系统",
   "device.switchTo": "切换到这个连接",
+  "device.switchToWindow": "切换到它的窗口",
   "device.enterPairing": "去输入配对码",
   "settings.tab.general": "常规",
   "settings.tab.network": "网络",

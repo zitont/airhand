@@ -3,6 +3,7 @@ import { api, toProblem, type QualitySettings, type SavedDevice } from "./api";
 import * as devices from "./devices";
 import { OS } from "./platform";
 import { RemoteSession } from "./session";
+import { WINDOW_MODE } from "./session-window";
 import { emptyDraft, store } from "./store";
 
 export { fmtCode } from "./devices";
@@ -149,7 +150,9 @@ function rememberQuality(s: RemoteSession) {
 
 /** 输入偏好按设备记住（只更新已经记下的） */
 function rememberInputSettings(s: RemoteSession) {
-  setDevices(devices.patchDevice(store.get().devices, s.code, { mouse: s.mouseMode, swapCtrlCommand: s.swapCtrlCommand }));
+  setDevices(
+    devices.patchDevice(store.get().devices, s.code, { mouse: s.mouseMode, swapCtrlCommand: s.swapCtrlCommand }),
+  );
 }
 
 export const renameDevice = (code: string, name: string) =>
@@ -169,6 +172,44 @@ export function focusActive() {
 /** 新建连接标签：清空输入 */
 export function resetDraft() {
   store.patchDraft(emptyDraft());
+}
+
+/**
+ * 首页上的"连接"：桌面版的主窗口开一个远程画面的窗口（连接、要配对码、出错都在那个窗口里，见 session-window.ts）；
+ * 网页版在这一页里连（openSession）。返回窗口开没开成（开不成时错误显示在首页）
+ */
+export async function connectTo(
+  code: string,
+  settings: QualitySettings,
+  pairing: string | null = null,
+): Promise<boolean> {
+  const windows = api.sessionWindows;
+  if (WINDOW_MODE !== "home" || !windows) {
+    await openSession(code, settings, { pairing });
+    return true;
+  }
+  try {
+    await windows.open(code, settings, pairing);
+    store.patchDraft({ error: null });
+    return true;
+  } catch (e) {
+    store.patchDraft({ digits: code.split(""), error: toProblem(e) });
+    return false;
+  }
+}
+
+/** 别的窗口改了我的设备时重新读；主窗口还看着开着哪些远程画面的窗口（首页上显示哪台正连着） */
+export function watchWindows(): () => void {
+  // 每个窗口都要：远程画面的窗口记下了画质，另一个窗口再连这台时用新的
+  const unDevices = api.onDevicesChanged?.(() => void loadDevices());
+  const windows = api.sessionWindows;
+  if (WINDOW_MODE !== "home" || !windows) return () => unDevices?.();
+  void windows.list().then(store.setOpenWindows);
+  const unWindows = windows.onChanged(store.setOpenWindows);
+  return () => {
+    unWindows();
+    unDevices?.();
+  };
 }
 
 // ── 关闭控制台 ──
@@ -216,7 +257,9 @@ export async function applyFullscreen(on: boolean) {
   if (WEB_FULLSCREEN && on) {
     // 先进入网页全屏（Keyboard Lock 的前提），再让窗口全屏
     if (!document.fullscreenElement) await document.documentElement.requestFullscreen?.().catch(() => {});
-    await keyboardApi()?.lock?.().catch(() => {});
+    await keyboardApi()
+      ?.lock?.()
+      .catch(() => {});
   } else if (WEB_FULLSCREEN) {
     keyboardApi()?.unlock?.();
     if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
@@ -229,4 +272,3 @@ export async function toggleFullscreen() {
   store.setImmersive(next);
   await applyFullscreen(next);
 }
-

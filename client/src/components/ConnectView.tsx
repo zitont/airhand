@@ -5,7 +5,8 @@
 // 输入的内容放在 store 里（Draft），切到别的标签再回来时还在。
 import { useEffect, useRef, useState } from "react";
 import type { SavedDevice } from "../lib/api";
-import { fmtCode, forgetDevice, openSession, renameDevice, resetDraft, restoreDevice } from "../lib/actions";
+import { connectTo, fmtCode, forgetDevice, renameDevice, resetDraft, restoreDevice } from "../lib/actions";
+import { WINDOW_MODE } from "../lib/session-window";
 import { deviceTitle, matchDevice, relativeTime } from "../lib/devices";
 import { getLang, useT } from "../lib/i18n";
 import { problemText, sessionStateText } from "../lib/messages";
@@ -83,7 +84,10 @@ export function ConnectCard() {
 
   const connect = () => {
     if (!ready || busy || !online) return;
-    void openSession(code, presetSettings(preset, codec), { pairing: pairingReady ? pairing : null });
+    void connectTo(code, presetSettings(preset, codec), pairingReady ? pairing : null).then((ok) => {
+      // 开了远程画面的窗口：这里清空，下次输别的
+      if (ok && WINDOW_MODE === "home") resetDraft();
+    });
   };
 
   return (

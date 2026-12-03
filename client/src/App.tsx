@@ -2,18 +2,30 @@ import { useEffect, useRef } from "react";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { GridView } from "./components/GridView";
 import { Home } from "./components/Home";
+import { SessionStart } from "./components/SessionStart";
 import { Popouts } from "./components/PopoutView";
 import { SessionView } from "./components/SessionView";
 import { TitleBar } from "./components/TitleBar";
 import { WebUnsupported, webUnsupported } from "./components/WebUnsupported";
-import { allowClose, applyFullscreen, closeTab, loadDevices, reopenLast } from "./lib/actions";
+import {
+  allowClose,
+  applyFullscreen,
+  closeTab,
+  loadDevices,
+  openSession,
+  reopenLast,
+  watchWindows,
+} from "./lib/actions";
 import { api } from "./lib/api";
 import { supportedDecoders } from "./lib/codec";
 import { setLang, useLang } from "./lib/i18n";
 import { markPlatform } from "./lib/platform";
+import { SESSION_BOOT, WINDOW_MODE } from "./lib/session-window";
 import { store, useStore } from "./lib/store";
 
 markPlatform();
+// 桌面版的主窗口是浅色的（只有首页）；远程画面的窗口和网页版是深色的
+if (WINDOW_MODE === "home") document.documentElement.classList.add("theme-light");
 
 export function App() {
   // 语言切换时整个界面重新渲染
@@ -28,7 +40,8 @@ export function App() {
  * 正在看一台连着的电脑时一律不处理：键盘归对方（远程画面有焦点时按键根本到不了这里）。
  */
 function shortcut(e: KeyboardEvent): boolean {
-  if (api.kind !== "desktop" || !e.ctrlKey || e.altKey || e.metaKey) return false;
+  // 只有标签：桌面版的窗口分开之后（见 session-window.ts）主窗口和远程画面的窗口里都没有标签可切
+  if (api.kind !== "desktop" || WINDOW_MODE !== "tabs" || !e.ctrlKey || e.altKey || e.metaKey) return false;
   const st = store.get();
   if (st.confirm || st.sessions.find((s) => s.id === st.view)?.state === "live") return false;
   const key = e.key.toLowerCase();
@@ -62,7 +75,13 @@ function Console() {
     // 自动更新（桌面版）：设置里显示，找到新版本时齿轮上有个小点
     const unUpdate = api.updates?.onChanged(store.setUpdate);
     void api.updates?.status().then(store.setUpdate);
-    void loadDevices();
+    // 远程画面的窗口：读到我的设备（里面有重连凭证、记着的对方公钥）再连这一台
+    const loaded = loadDevices();
+    if (SESSION_BOOT) {
+      const { code, settings, pairing } = SESSION_BOOT;
+      void loaded.then(() => openSession(code, settings, { pairing }));
+    }
+    const unWindows = watchWindows();
     void supportedDecoders().then(store.setDecoders);
     const unStatus = api.onServerStatus(store.setServer);
     const unOnline = api.onHostOnline(store.hostOnline);
@@ -105,6 +124,7 @@ function Console() {
       unUpdate?.();
       unClose?.();
       unWinFs();
+      unWindows();
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("contextmenu", noMenu);
       window.removeEventListener("beforeunload", confirmLeave);
@@ -119,16 +139,28 @@ function Console() {
     wasImmersive.current = immersive;
   }, [immersive]);
 
-  const active = sessions.find((s) => s.id === view);
+  // 远程画面的窗口：连上过的那一台断开、关掉了（关掉标签）就关掉窗口
+  const hadSession = useRef(false);
+  useEffect(() => {
+    if (WINDOW_MODE !== "session") return;
+    if (sessions.length > 0) hadSession.current = true;
+    else if (hadSession.current) void api.frame?.destroy();
+  }, [sessions.length]);
+
+  const active = sessions.find((s) => s.id === view) ?? (WINDOW_MODE === "session" ? sessions[0] : undefined);
 
   return (
     <div className={`app ${immersive ? "immersive" : ""}`}>
       {!immersive && <TitleBar />}
       <main className="main">
-        {view === "grid" && sessions.length > 0 ? (
+        {WINDOW_MODE === "home" ? (
+          <Home />
+        ) : view === "grid" && sessions.length > 0 && WINDOW_MODE === "tabs" ? (
           <GridView />
         ) : active ? (
           <SessionView key={active.id} s={active} />
+        ) : SESSION_BOOT ? (
+          <SessionStart boot={SESSION_BOOT} />
         ) : (
           <Home />
         )}

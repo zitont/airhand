@@ -97,6 +97,18 @@ pub fn window(app: &AppHandle, label: &str) -> Option<WebviewWindow> {
 }
 
 /// 关掉所有弹出窗口（控制台关掉了、程序退出）
+/// 弹出窗口的 label 是 `popout-<打开它的窗口>-…`：主窗口是 `main`，远程画面的窗口是它的控制码
+/// （界面的 popout.ts 起名字）。关掉 `owner` 这个窗口打开的弹出窗口
+pub fn close_owned_by(app: &AppHandle, owner: &str) {
+    let key = owner.strip_prefix("session-").unwrap_or(owner);
+    let prefix = format!("{PREFIX}{key}-");
+    for (label, window) in app.webview_windows() {
+        if label.starts_with(&prefix) {
+            let _ = window.destroy();
+        }
+    }
+}
+
 pub fn close_all(app: &AppHandle) {
     for (label, window) in app.webview_windows() {
         if label.starts_with(PREFIX) {

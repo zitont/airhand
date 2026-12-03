@@ -516,6 +516,20 @@ export interface Backend {
   readonly serverSettings?: ServerSettings;
   /** 本机（被控端）的状态和操作（只有桌面版） */
   readonly host?: HostPanel;
+  /** 远程画面的窗口（只有桌面版：每台连着的电脑一个窗口，见 session-window.ts） */
+  readonly sessionWindows?: SessionWindows;
+  /** 别的窗口保存了我的设备（桌面版：远程画面的窗口连上了一台、改了画质……）。返回取消订阅的函数 */
+  onDevicesChanged?(cb: () => void): () => void;
+}
+
+/** 远程画面的窗口（桌面版，见 src-tauri/src/session_window.rs） */
+export interface SessionWindows {
+  /** 连接一台电脑：开它的窗口（已经开着就带到前台） */
+  open(code: string, settings: QualitySettings, pairing: string | null): Promise<void>;
+  /** 开着窗口的控制码 */
+  list(): Promise<string[]>;
+  /** 开着的窗口变了。返回取消订阅的函数 */
+  onChanged(cb: (codes: string[]) => void): () => void;
 }
 
 /** 正在控制本机的控制端（与 Rust 的 ControllerView 对应） */

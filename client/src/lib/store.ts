@@ -49,6 +49,8 @@ interface State {
   draft: Draft | null;
   /** 首页显示的页面 */
   home: HomePage;
+  /** 桌面版的主窗口：开着远程画面窗口的控制码（见 session-window.ts）；别的窗口里总是空的 */
+  openWindows: string[];
   recent: Recent[];
   /** 我的设备：连接过的电脑，最近连过的在前面 */
   devices: SavedDevice[];
@@ -138,6 +140,7 @@ let state: State = {
   view: "new",
   draft: emptyDraft(),
   home: { kind: "assist" },
+  openWindows: [],
   recent: [],
   devices: [],
   devicesSaved: false,
@@ -233,6 +236,7 @@ export const store = {
   },
   setImmersive: (immersive: boolean) => set({ immersive }),
   setHome: (home: HomePage) => set({ home }),
+  setOpenWindows: (openWindows: string[]) => set({ openWindows }),
   /** 画面增强：记下来，所有会话马上按它重画 */
   setEnhance: (enhance: EnhanceLevel) => {
     if (enhance === state.enhance) return;

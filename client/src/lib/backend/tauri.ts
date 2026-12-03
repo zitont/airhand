@@ -14,6 +14,7 @@ import type {
   SavedDevice,
   ServerConfig,
   ServerSettings,
+  SessionWindows,
   UpdateStatus,
   Updates,
   WindowFrame,
@@ -79,6 +80,13 @@ const host: HostPanel = {
   act: (action) => invoke<void>("host_action", { action }),
 };
 
+/** 远程画面的窗口（见 src-tauri/src/session_window.rs） */
+const sessionWindows: SessionWindows = {
+  open: (code, settings, pairing) => invoke<void>("session_open", { open: { code, settings, pairing } }),
+  list: () => invoke<string[]>("session_windows"),
+  onChanged: (cb) => unlistenLater(listen<string[]>("sessions-changed", (e) => cb(e.payload))),
+};
+
 class DesktopConsole extends ConsoleLink implements Backend {
   readonly kind = "desktop" as const;
   readonly frame = windowFrame();
@@ -86,6 +94,7 @@ class DesktopConsole extends ConsoleLink implements Backend {
   readonly updates = updates;
   readonly serverSettings = serverSettings;
   readonly host = host;
+  readonly sessionWindows = sessionWindows;
 
   constructor() {
     super(() => invoke<string>("console_url"));
@@ -101,6 +110,10 @@ class DesktopConsole extends ConsoleLink implements Backend {
 
   saveDevices(devices: SavedDevice[]) {
     return invoke<void>("devices_save", { devices });
+  }
+
+  onDevicesChanged(cb: () => void) {
+    return unlistenLater(listen("devices-changed", () => cb()));
   }
 
   setLanguage(lang: Lang) {

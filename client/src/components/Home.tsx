@@ -6,7 +6,7 @@
 // * 设置（最下面）：常规、网络（服务器）、更新（桌面版）、快捷键（桌面版）。标题栏的齿轮里也有同样的设置，会话中也能用。
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type SavedDevice } from "../lib/api";
-import { forgetDevice, openSession, renameDevice } from "../lib/actions";
+import { connectTo, forgetDevice, renameDevice } from "../lib/actions";
 import { bestCodec } from "../lib/codec";
 import { deviceTitle, fmtCode, relativeTime } from "../lib/devices";
 import { getLang, useT } from "../lib/i18n";
@@ -76,10 +76,11 @@ function Nav({ page }: { page: HomePage }) {
   const t = useT();
   const devices = useStore((s) => s.devices);
   const sessions = useStore((s) => s.sessions);
+  const windows = useStore((s) => s.openWindows);
   const [devicesOpen, setDevicesOpen] = useState(true);
   const [assistOpen, setAssistOpen] = useState(true);
   const go = (p: HomePage) => store.setHome(p);
-  const open = new Set(sessions.map((s) => s.code));
+  const open = new Set([...sessions.map((s) => s.code), ...windows]);
   // 正在看的那台不在最近几台里时也列出来，选中的一项总看得到
   let listed = devices.slice(0, NAV_DEVICES);
   if (page.kind === "device" && !listed.some((d) => d.code === page.code)) {
@@ -241,6 +242,8 @@ function DevicePage({ code }: { code: string }) {
   const t = useT();
   const d = useStore((s) => s.devices.find((x) => x.code === code))!;
   const session = useStore((s) => s.sessions.find((x) => x.code === code));
+  // 桌面版：这台在自己的窗口里连着
+  const windowOpen = useStore((s) => s.openWindows.includes(code));
   const draft = useStore((s) => s.draft);
   const server = useStore((s) => s.server);
   const decoders = useStore((s) => s.decoders);
@@ -262,7 +265,7 @@ function DevicePage({ code }: { code: string }) {
   const codec = bestCodec(decoders);
   const settings = choice ? presetSettings(choice, codec) : (d.quality ?? presetSettings(fallback, codec));
   const connect = () => {
-    if (!busy && (online || session)) void openSession(code, settings);
+    if (!busy && (online || session || windowOpen)) void connectTo(code, settings);
   };
   const remove = () => {
     forgetDevice(code);
@@ -274,12 +277,18 @@ function DevicePage({ code }: { code: string }) {
     ? session.state === "live"
       ? t("devices.open")
       : sessionStateText(session)
-    : t("device.lastUsed", { time: relativeTime(d.lastUsed, Date.now(), getLang() === "zh" ? "zh-CN" : "en") });
+    : windowOpen
+      ? t("devices.open")
+      : t("device.lastUsed", { time: relativeTime(d.lastUsed, Date.now(), getLang() === "zh" ? "zh-CN" : "en") });
 
   return (
     <>
       <div className="page-head">
-        <span className={`pill ${session ? (session.state === "live" ? "live" : "connecting") : ""}`}>{status}</span>
+        <span
+          className={`pill ${session ? (session.state === "live" ? "live" : "connecting") : windowOpen ? "live" : ""}`}
+        >
+          {status}
+        </span>
         {renaming ? (
           <input
             className="device-rename page-rename"
@@ -360,16 +369,22 @@ function DevicePage({ code }: { code: string }) {
               })}
             </div>
           </div>
-          <button className="primary-btn device-connect" disabled={busy || (!online && !session)} onClick={connect}>
+          <button
+            className="primary-btn device-connect"
+            disabled={busy || (!online && !session && !windowOpen)}
+            onClick={connect}
+          >
             {busy ? <span className="spinner" /> : <IconBolt size={18} />}
             <span>
               {busy
                 ? t("connect.busy")
                 : session
                   ? t("device.switchTo")
-                  : !online
-                    ? t("connect.waitServer")
-                    : t("connect.go")}
+                  : windowOpen
+                    ? t("device.switchToWindow")
+                    : !online
+                      ? t("connect.waitServer")
+                      : t("connect.go")}
             </span>
           </button>
         </div>

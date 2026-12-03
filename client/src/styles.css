@@ -2052,7 +2052,7 @@ kbd {
   align-items: baseline;
 }
 .device-facts dt {
-  width: 64px;
+  width: 96px;
   flex-shrink: 0;
   font-size: 12.5px;
   color: var(--text-3);
@@ -3092,5 +3092,204 @@ input[type="range"]::-webkit-slider-thumb {
 .tile.add:hover {
   color: var(--text);
   background: var(--glass-2);
+  box-shadow: none;
+}
+
+/* ───────── 桌面版主窗口：浅色（只有首页；远程画面的窗口和网页版还是深色，见 lib/session-window.ts） ───────── */
+.theme-light {
+  --bg: #f0f2f5;
+  --glass-1: rgba(15, 23, 42, 0.025);
+  --glass-2: rgba(15, 23, 42, 0.045);
+  --glass-3: rgba(15, 23, 42, 0.07);
+  --edge: rgba(15, 23, 42, 0.09);
+  --edge-2: rgba(15, 23, 42, 0.12);
+  --edge-3: rgba(15, 23, 42, 0.2);
+  --sheen: inset 0 0 0 0 transparent;
+  --well: #ffffff;
+  --pop: rgba(255, 255, 255, 0.98);
+  --line: rgba(15, 23, 42, 0.08);
+  --line-2: rgba(15, 23, 42, 0.12);
+  --line-3: rgba(15, 23, 42, 0.2);
+  --hover: rgba(15, 23, 42, 0.045);
+  --hover-2: rgba(15, 23, 42, 0.075);
+  --text: #1d2129;
+  --text-2: #4e5969;
+  --text-3: #86909c;
+  --brand-1: #4f8bff;
+  --brand-2: #2f6bff;
+  --brand-3: #2f6bff;
+  --brand: linear-gradient(135deg, #5b93ff, #2f6bff);
+  --accent: #2f6bff;
+  --good: #00a870;
+  --ok: #d48806;
+  --bad: #e5484d;
+  --shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --shadow-soft: 0 1px 2px rgba(15, 23, 42, 0.04);
+  color-scheme: light;
+}
+.theme-light .app {
+  background: var(--bg);
+}
+.theme-light .brand {
+  width: auto;
+  gap: 8px;
+  display: flex;
+  align-items: center;
+  padding-left: 6px;
+  filter: none;
+}
+.brand-name {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--text);
+}
+.title-space {
+  flex: 1;
+  align-self: stretch;
+}
+/* 左边导航和标题栏同一个底色，右边的页面是一块圆角的浅色区域（和 UU 那类工具一样） */
+.theme-light .home-nav {
+  background: none;
+  border-right: none;
+}
+.theme-light .nav-foot {
+  border-top-color: var(--line);
+}
+.theme-light .nav-item.active {
+  background: #e3e7ee;
+}
+.theme-light .home-page {
+  background: #f8f9fb;
+  border-top-left-radius: 14px;
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+}
+.theme-light .card,
+.theme-light .set-row,
+.theme-light .device-item {
+  background: #fff;
+  border-color: var(--edge);
+  box-shadow: none;
+}
+.theme-light .device-item:hover,
+.theme-light .device-item:focus-visible {
+  background: #fff;
+  border-color: rgba(47, 107, 255, 0.4);
+}
+.theme-light .host-code {
+  background: #f7f8fa;
+}
+.theme-light .host-controlled {
+  background: #fff7e6;
+}
+.theme-light .device-hero {
+  background: linear-gradient(135deg, #eaf1ff, #f5f8ff 60%, #eefaff);
+}
+.theme-light .device-hero-avatar,
+.theme-light .nav-avatar {
+  box-shadow: none;
+}
+.theme-light .code-box,
+.theme-light .pairing-input {
+  box-shadow: none;
+}
+.theme-light .code-box:focus,
+.theme-light .pairing-input:focus {
+  border-color: var(--accent);
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(47, 107, 255, 0.15);
+}
+.theme-light .code-box.filled {
+  border-color: rgba(47, 107, 255, 0.45);
+  background: #f5f8ff;
+}
+.theme-light .segmented {
+  background: #f2f3f5;
+}
+.theme-light .primary-btn {
+  box-shadow: none;
+}
+.theme-light .primary-btn:disabled {
+  background: #e5e8ef;
+  color: #a9aeb8;
+  box-shadow: none;
+}
+.theme-light .error-box {
+  background: #fff1f0;
+  border-color: #ffccc7;
+  color: #cf1322;
+}
+.theme-light .error-box.soft {
+  background: #f7f8fa;
+  border-color: var(--edge);
+  color: var(--text-2);
+}
+.theme-light .outline-btn {
+  background: #fff;
+}
+.theme-light .outline-btn:hover:not(:disabled) {
+  background: #f5f8ff;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.theme-light .pill.live,
+.theme-light .host-status.live {
+  background: #e8fff3;
+}
+
+/* ───────── 远程画面窗口里连上之前的那一页（见 SessionStart） ───────── */
+.session-start {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  padding: 32px 24px;
+}
+.start-card {
+  width: min(460px, 100%);
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 26px 28px 28px;
+}
+.start-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.start-head h1 {
+  margin: 0;
+  font-size: 20px;
+}
+.start-head p {
+  margin: 3px 0 0;
+}
+.start-icon {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  color: #fff;
+  background: var(--brand);
+}
+.start-state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-2);
+}
+.start-actions {
+  display: flex;
+  gap: 10px;
+}
+.start-actions .primary-btn {
+  flex: 1;
+}
+.theme-light .segmented button.active {
+  color: #fff;
+  background: var(--accent);
   box-shadow: none;
 }

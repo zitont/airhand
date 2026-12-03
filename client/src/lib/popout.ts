@@ -13,6 +13,7 @@
 // macOS 桌面版只有窗口全屏（弹出窗口用的是系统全屏）。
 import { api } from "./api";
 import { OS } from "./platform";
+import { POPOUT_OWNER } from "./session-window";
 
 /** 等弹出窗口的空白页准备好最多这么久 */
 const READY_TIMEOUT_MS = 5000;
@@ -87,7 +88,8 @@ export class Popout {
    * 返回时还没准备好，准备好了调用 onReady
    */
   static open(title: string): Popout | null {
-    const label = `popout-${Date.now().toString(36)}-${(seq++).toString(36)}`;
+    // 名字里写着是哪个窗口打开的：那个窗口关掉时 Rust 一起关掉它（见 popout.rs 的 close_owned_by）
+    const label = `popout-${POPOUT_OWNER}-${Date.now().toString(36)}-${(seq++).toString(36)}`;
     // 桌面版：位置大小由 Rust 定（放到控制台不在的那个显示器上）；网页版：和主窗口差不多大
     const features =
       api.kind === "desktop"
@@ -176,7 +178,10 @@ export class Popout {
     win.addEventListener(
       "keydown",
       (e) => {
-        if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && ["r", "p", "f", "g", "j", "u"].includes(e.key.toLowerCase()))) {
+        if (
+          e.key === "F5" ||
+          ((e.ctrlKey || e.metaKey) && ["r", "p", "f", "g", "j", "u"].includes(e.key.toLowerCase()))
+        ) {
           e.preventDefault();
         }
       },
@@ -223,7 +228,8 @@ export class Popout {
     if (!this.ready || this.closed) return this.lastViewport;
     const r = this.host.getBoundingClientRect();
     const dpr = this.dpr;
-    if (r.width > 0 && r.height > 0) this.lastViewport = { w: Math.floor(r.width * dpr), h: Math.floor(r.height * dpr) };
+    if (r.width > 0 && r.height > 0)
+      this.lastViewport = { w: Math.floor(r.width * dpr), h: Math.floor(r.height * dpr) };
     return this.lastViewport;
   }
 

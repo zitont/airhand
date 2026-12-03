@@ -4,6 +4,10 @@
 //
 // macOS 上最左边是系统的红绿灯按钮（没有 Logo），右边没有窗口按钮。能点的按钮都在右边，不和红绿灯挤在一起。
 //
+// 桌面版的窗口分开之后（见 lib/session-window.ts）：
+// * 主窗口（home）没有标签：[Logo Airhand] ……空白…… [服务器状态] [— ×]（固定大小，没有最大化；设置在首页左下角）；
+// * 远程画面的窗口（session）只有那一台的标签，没有新建连接和 +，关闭按钮是"关闭窗口"。
+//
 // 和浏览器一样：按下就切换、拖动排序、中键关闭、关掉当前标签后显示右边的。
 // 空白处靠 Tauri 的 data-tauri-drag-region="deep" 拖动窗口：按钮、标签（role="tab"）不会触发拖动。
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
@@ -14,6 +18,7 @@ import { sessionStateText } from "../lib/messages";
 import { NATIVE_WINDOW_BUTTONS } from "../lib/platform";
 import type { RemoteSession } from "../lib/session";
 import { showGrid, store, useSession, useSessionTitle, useStore } from "../lib/store";
+import { WINDOW_MODE } from "../lib/session-window";
 import { ServerIndicator, SettingsButton } from "./AppMenu";
 import {
   IconClose,
@@ -35,12 +40,13 @@ export function TitleBar() {
       {!NATIVE_WINDOW_BUTTONS && (
         <div className="brand" aria-hidden>
           <Logo size={18} />
+          {WINDOW_MODE === "home" && <span className="brand-name">Airhand</span>}
         </div>
       )}
-      <TabStrip />
+      {WINDOW_MODE === "home" ? <div className="title-space" /> : <TabStrip />}
       <div className="title-actions">
         <ServerIndicator />
-        <SettingsButton />
+        {WINDOW_MODE !== "home" && <SettingsButton />}
       </div>
       {api.frame && !NATIVE_WINDOW_BUTTONS && <WindowButtons />}
     </header>
@@ -147,7 +153,7 @@ function TabStrip() {
       {sessions.map((s) => (
         <SessionTab key={s.id} s={s} active={view === s.id} onPress={press} />
       ))}
-      {draft && (
+      {draft && WINDOW_MODE === "tabs" && (
         <div
           role="tab"
           aria-selected={view === "new"}
@@ -162,9 +168,11 @@ function TabStrip() {
           {sessions.length > 0 && <CloseButton view="new" title={t("tabs.closeDraft")} />}
         </div>
       )}
-      <button className="tab-add" title={t("tabs.newTip")} onMouseDown={keepFocus} onClick={store.newTab}>
-        <IconPlus size={16} />
-      </button>
+      {WINDOW_MODE === "tabs" && (
+        <button className="tab-add" title={t("tabs.newTip")} onMouseDown={keepFocus} onClick={store.newTab}>
+          <IconPlus size={16} />
+        </button>
+      )}
     </div>
   );
 }
@@ -258,19 +266,31 @@ function WindowButtons() {
   }, [frame]);
   return (
     <div className="win-buttons">
-      <button className="win-btn" title={t("window.minimize")} onMouseDown={keepFocus} onClick={() => void frame.minimize()}>
-        <IconWinMinimize />
-      </button>
       <button
         className="win-btn"
-        title={maximized ? t("window.restore") : t("window.maximize")}
+        title={t("window.minimize")}
         onMouseDown={keepFocus}
-        onClick={() => void frame.toggleMaximize()}
+        onClick={() => void frame.minimize()}
       >
-        {maximized ? <IconWinRestore /> : <IconWinMaximize />}
+        <IconWinMinimize />
       </button>
+      {/* 主窗口固定大小，不能最大化 */}
+      {WINDOW_MODE !== "home" && (
+        <button
+          className="win-btn"
+          title={maximized ? t("window.restore") : t("window.maximize")}
+          onMouseDown={keepFocus}
+          onClick={() => void frame.toggleMaximize()}
+        >
+          {maximized ? <IconWinRestore /> : <IconWinMaximize />}
+        </button>
+      )}
       {/* 和系统的关闭按钮一样：有会话时先确认（见 App 里的 onCloseRequested） */}
-      <button className="win-btn close" title={t("window.close")} onClick={() => void frame.close()}>
+      <button
+        className="win-btn close"
+        title={t(WINDOW_MODE === "session" ? "window.closeWindow" : "window.close")}
+        onClick={() => void frame.close()}
+      >
         <IconWinClose />
       </button>
     </div>
