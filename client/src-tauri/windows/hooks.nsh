@@ -3,7 +3,7 @@
 ; 两种安装方式（tauri.conf.json 的 installMode 是 both，用 NSIS 的 MultiUser.nsh，结果在 $MultiUser.InstallMode）：
 ; * 为所有用户安装（AllUsers）：需要管理员权限。被控端作为系统服务运行，锁屏、登录界面和 UAC 确认框也能控制
 ;   （src/winsvc/mod.rs）。服务以 SYSTEM 身份运行安装目录里的程序，所以这个目录必须只有管理员改得了：
-;   默认装在 Program Files 里（本来就是这样）；也可以装在任意磁盘根目录下的一级文件夹里（例如 D:\Airhand，
+;   默认装在 Program Files 里（本来就是这样）；也可以装在本机硬盘上任意一个新的（或空的）文件夹里（例如 D:\Software\Airhand，
 ;   见 AirhandCheckInstDir），这时复制文件之前把这个文件夹的所有者和权限换成和 Program Files 一样（AirhandLockInstDir）：
 ;   SYSTEM、Administrators 完全控制，Users 只能读取和运行，不继承上层目录的权限。不是升级原来那一份时这个文件夹
 ;   必须不存在或者是空的，免得有人预先在里面放了程序（例如会被 airhand.exe 加载的 DLL）；
@@ -121,12 +121,12 @@ LangString AirhandVddRemove 2052 "同时删除虚拟显示器驱动"
 LangString AirhandVddRemove 1033 "Also remove the virtual display driver"
 
 ; 选择安装目录的页面：说明两种方式各能装在哪里（不符合时"下一步"不能点，见 .onVerifyInstDir）
-LangString AirhandDirTop 2052 "为所有用户安装时可以装在 Program Files 里，或者任意磁盘根目录下的一个新的（或空的）文件夹里（例如 D:\Airhand），安装程序会把它设为只有管理员能修改。仅为我安装时不能装在 Program Files 或 Windows 文件夹里：设置要保存在程序旁边。"
-LangString AirhandDirTop 1033 "For all users, Airhand goes in Program Files, or in a new (or empty) folder directly under any drive's root (for example D:\Airhand), which Setup makes changeable by administrators only. Just for you, it can't be in Program Files or the Windows folder: its settings are saved next to it."
+LangString AirhandDirTop 2052 "为所有用户安装时可以装在本机硬盘上任意一个新的（或空的）文件夹里（例如 D:\Software\Airhand），安装程序会把它设为只有管理员能修改；不能是磁盘根目录、Windows 或用户文件夹。仅为我安装时不能装在 Program Files 或 Windows 文件夹里：设置要保存在程序旁边。"
+LangString AirhandDirTop 1033 "For all users, Airhand can go in any new (or empty) folder on this computer's hard disks (for example D:\Software\Airhand), which Setup makes changeable by administrators only; not a drive's root, the Windows folder or a user's folder. Just for you, it can't be in Program Files or the Windows folder: its settings are saved next to it."
 LangString AirhandLockFailed 2052 "无法设置安装目录的访问权限（$0），安装程序将退出。$\r$\n$\r$\n请换一个位置，例如 Program Files。"
 LangString AirhandLockFailed 1033 "Can't set the access rights of the install folder ($0), Setup will exit.$\r$\n$\r$\nPlease choose another place, for example Program Files."
-LangString AirhandDirNotEmpty 2052 "安装目录里已经有别的文件，安装程序将退出。$\r$\n$\r$\n为所有用户安装到 Program Files 以外时，请选择磁盘根目录下一个新的或者空的文件夹。"
-LangString AirhandDirNotEmpty 1033 "The install folder already contains other files, Setup will exit.$\r$\n$\r$\nWhen installing for all users outside Program Files, please choose a new or empty folder directly under a drive's root."
+LangString AirhandDirNotEmpty 2052 "安装目录里已经有别的文件，安装程序将退出。$\r$\n$\r$\n为所有用户安装到 Program Files 以外时，请选择一个新的或者空的文件夹。"
+LangString AirhandDirNotEmpty 1033 "The install folder already contains other files, Setup will exit.$\r$\n$\r$\nWhen installing for all users outside Program Files, please choose a new or empty folder."
 !define MUI_DIRECTORYPAGE_TEXT_TOP "$(AirhandDirTop)"
 
 ; ───────────────────────────── 安装程序 ─────────────────────────────
@@ -289,12 +289,13 @@ Function AirhandDirEmpty
 FunctionEnd
 
 ; 安装目录合不合适，结果在 $0（1：合适）：
-; * 为所有用户安装：服务以 SYSTEM 身份运行这里的程序，普通用户必须既改不了这个目录里的文件，也换不掉这个目录本身
-;   （把它或者上面的哪一层改名挪走，再建一个同名的）。Program Files 本来就是这样。别的位置只能是磁盘根目录下的
-;   一级文件夹（例如 D:\Airhand）：NTFS 磁盘的根目录默认不让普通用户删除、改名下面的文件夹，这个文件夹本身由
-;   AirhandLockInstDir 收紧权限。更深的位置（D:\Software\Airhand）不行：上面那层可能是普通用户建的，归他所有，
-;   他能把整层换掉，而那层里还有别人的文件，安装程序不能去改它的权限。另外不能是 Windows 文件夹、网络位置，
-;   不是升级原来那一份时必须不存在或者是空的（里面可能已经有别人放的程序）；
+; * 为所有用户安装：服务以 SYSTEM 身份运行这里的程序，普通用户不能改这个目录里的文件。Program Files 本来就是这样；
+;   别的位置可以是本机硬盘（固定磁盘）上任意一个文件夹，由 AirhandLockInstDir 收紧它的权限。不是升级原来那一份时
+;   它必须不存在或者是空的（里面可能已经有别人放的程序，收紧权限也去不掉）。不能是磁盘根目录、Windows 文件夹、
+;   用户文件夹（C:\Users 下面，那里的上层文件夹归各个用户所有）、网络位置和 U 盘（没有 NTFS 权限可设）。
+;   剩下的风险：上层文件夹如果允许别的普通账户改名（例如他们在 D:\ 下自己建的文件夹），他们能把整层挪走、
+;   换成自己的程序。这台电脑有不信任的其他账户时应该装在 Program Files 或者磁盘根目录下的一级文件夹里
+;   （NTFS 磁盘根目录默认不让普通用户改名下面的文件夹），见 docs/security.md；
 ; * 仅为我安装：不能在 Program Files、Windows 里。托盘要在程序旁边写 config.toml，那里没有写权限。
 ; 这里用不了 $MultiUser.InstallMode（见文件开头）：为所有用户安装时 MultiUser 把 shell 变量切换成所有用户的，
 ; $APPDATA 就和环境变量 APPDATA 不一样了
@@ -306,16 +307,26 @@ Function AirhandCheckInstDir
     Call AirhandInProgramFiles
     ${If} $1 != 1
     ${AndIf} '"$INSTDIR"' != $AirhandExistingDir
-      ; 网络位置（\\server\share\...）：里面的文件归那台服务器管，这台电脑的管理员说了不算
-      StrCpy $1 $INSTDIR 2
-      ${IfThen} $1 == "\\" ${|} StrCpy $0 0 ${|}
-      ; 磁盘根目录下的一级文件夹：上一层是 X: 或者 X:\（磁盘根目录本身也不行）
+      ; 本机硬盘上的 X:\...：网络位置（\\server\share、映射的网络驱动器）里的文件归那台服务器管，
+      ; U 盘、光盘多半没有 NTFS 权限；磁盘根目录本身也不行
+      StrCpy $1 $INSTDIR 1 1
+      ${IfThen} $1 != ":" ${|} StrCpy $0 0 ${|}
+      StrCpy $1 $INSTDIR 3
+      System::Call 'kernel32::GetDriveTypeW(w r1) i .r1'
+      ${IfThen} $1 != 3 ${|} StrCpy $0 0 ${|} ; DRIVE_FIXED
       StrLen $1 $INSTDIR
       ${IfThen} $1 <= 3 ${|} StrCpy $0 0 ${|}
-      ${GetParent} $INSTDIR $1
-      StrLen $1 $1
-      ${IfThen} $1 > 3 ${|} StrCpy $0 0 ${|}
       ${IfThen} $INSTDIR == $WINDIR ${|} StrCpy $0 0 ${|}
+      !insertmacro AIRHAND_UNDER $1 $WINDIR
+      ${IfThen} $1 == 1 ${|} StrCpy $0 0 ${|}
+      ; 用户文件夹（C:\Users\...）
+      Push $2
+      ${GetParent} $PROFILE $2
+      ${If} $2 != ""
+        !insertmacro AIRHAND_UNDER $1 $2
+        ${IfThen} $1 == 1 ${|} StrCpy $0 0 ${|}
+      ${EndIf}
+      Pop $2
       ${If} $0 == 1
         Call AirhandDirEmpty
         ${IfThen} $1 != 1 ${|} StrCpy $0 0 ${|}
