@@ -93,14 +93,17 @@ jobs:
       # 下面的检查失败不影响上面的安装包：先拿到能装的包，再看问题
 
       # 真的装一次：为所有用户、静默安装到 D 盘一个更深的文件夹（Program Files 以外），看安装程序的退出码、
-      # 安装目录的权限（见 windows/hooks.nsh 的 AirhandLockInstDir）和系统服务
+      # 安装目录的权限（见 windows/hooks.nsh 的 AirhandLockInstDir）和系统服务。选的文件夹里已经有别的文件，
+      # 应该装到其中的 Airhand 文件夹里（AirhandUseSubdir）
       - name: Install test
         shell: pwsh
         run: |
           $exe = (Get-ChildItem dist\*-setup.exe | Select-Object -First 1).FullName
-          $dir = 'D:\AirhandTest\Tools\Airhand'
-          New-Item -ItemType Directory 'D:\AirhandTest\Tools' -Force | Out-Null
-          $p = Start-Process $exe -ArgumentList '/S', '/AllUsers', "/D=$dir" -Wait -PassThru
+          $chosen = 'D:\AirhandTest\Tools'
+          $dir = "$chosen\Airhand"
+          New-Item -ItemType Directory $chosen -Force | Out-Null
+          Set-Content "$chosen\other-program.txt" 'not Airhand'
+          $p = Start-Process $exe -ArgumentList '/S', '/AllUsers', "/D=$chosen" -Wait -PassThru
           "Setup exit code: $($p.ExitCode)"
           if (Test-Path $dir) { icacls $dir; Get-ChildItem $dir | Format-Table Name, Length }
           sc.exe query Airhand

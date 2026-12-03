@@ -10,11 +10,12 @@
 ; * 仅为我安装（CurrentUser）：不需要管理员权限，默认装到 %LOCALAPPDATA%\Programs，不能装在 Program Files、Windows 里。
 ;   没有系统服务，被控端在托盘进程里运行（src/winsvc/user.rs）。
 ;
-; 选择安装方式（AirhandChooseMode）：
-; * 已经装过：按原来的方式升级，不再询问（要换安装方式先卸载）。为所有用户装过、这次却没有管理员权限时，
-;   说明一下，以管理员身份重新运行安装程序（普通账户要输入管理员密码）；
-; * 没装过：管理员账户（MultiUser 让安装程序一启动就提升了权限）在安装方式页面上选，默认为所有用户安装；
-;   普通账户看不到那个页面（MultiUser 直接按仅为我安装），先问一句：要为所有用户安装就以管理员身份重新运行。
+; 选择安装方式（AirhandChooseMode）：不问，和一般的远程控制软件一样为所有用户安装（安装方式页面不显示，AirhandModePagePre）。
+; * 已经装过：按原来的方式升级（以前仅为我安装的那份还是仅为我安装；要换安装方式先卸载）。为所有用户装过、
+;   这次却没有管理员权限时，说明一下，以管理员身份重新运行安装程序（普通账户要输入管理员密码）；
+; * 没装过：管理员账户（MultiUser 让安装程序一启动就提升了权限）直接为所有用户安装；普通账户（MultiUser 按仅为我安装）
+;   直接以管理员身份重新运行（Windows 弹出 UAC，输入管理员密码）。不给权限的话退出。
+;   仅为我安装只剩命令行：普通账户静默安装（/S），或者 /CurrentUser。
 ; 卸载程序按自己所在的位置找出属于哪一份安装（un.AirhandBindUninstall），不信 MultiUser 按注册表猜的
 ; （普通账户卸载为所有用户安装的那份时它会猜成仅为我安装）；为所有用户安装的那份需要管理员权限，没有就以管理员身份重新运行。
 ;
@@ -89,9 +90,6 @@ LangString AirhandModeCurrentUser 1033 "Install just for me"
 !define MULTIUSER_INSTALLMODEPAGE_TEXT_CURRENTUSER "$(AirhandModeCurrentUser)"
 !define MULTIUSER_PAGE_CUSTOMFUNCTION_PRE AirhandModePagePre
 
-; 普通账户、没装过：问要不要为所有用户安装
-LangString AirhandAskAllUsers 2052 "要为所有用户安装 Airhand 吗？$\r$\n$\r$\n为所有用户安装（推荐）：Airhand 作为系统服务运行，锁屏、登录界面和 UAC 确认框也能被远程控制。需要输入管理员密码。$\r$\n$\r$\n仅为你安装：不需要管理员权限，但上面这些都不行，以管理员身份运行的窗口也只能看、不能操作。$\r$\n$\r$\n选“是”为所有用户安装，选“否”仅为你安装。"
-LangString AirhandAskAllUsers 1033 "Install Airhand for all users?$\r$\n$\r$\nFor all users (recommended): Airhand runs as a system service, so the lock screen, the sign-in screen and UAC prompts can be controlled too. Needs an administrator password.$\r$\n$\r$\nJust for you: no administrator rights needed, but none of the above, and windows running as administrator can only be viewed.$\r$\n$\r$\nChoose Yes to install for all users, No to install just for you."
 ; 普通账户、为所有用户装过
 LangString AirhandUpgradeNeedsAdmin 2052 "这台电脑已经为所有用户安装了 Airhand，升级或重新安装需要管理员权限。$\r$\n$\r$\n点“确定”后按提示输入管理员密码。"
 LangString AirhandUpgradeNeedsAdmin 1033 "Airhand is installed for all users on this computer, so upgrading or reinstalling it needs administrator rights.$\r$\n$\r$\nClick OK, then enter an administrator password when asked."
@@ -117,8 +115,8 @@ LangString AirhandVddRemove 2052 "同时删除虚拟显示器驱动"
 LangString AirhandVddRemove 1033 "Also remove the virtual display driver"
 
 ; 选择安装目录的页面：说明两种方式各能装在哪里（不符合时"下一步"不能点，见 .onVerifyInstDir）
-LangString AirhandDirTop 2052 "为所有用户安装时可以装在本机硬盘上任意一个新的（或空的）文件夹里（例如 D:\Software\Airhand），安装程序会把它设为只有管理员能修改；不能是磁盘根目录、Windows 或用户文件夹。仅为我安装时不能装在 Program Files 或 Windows 文件夹里：设置要保存在程序旁边。"
-LangString AirhandDirTop 1033 "For all users, Airhand can go in any new (or empty) folder on this computer's hard disks (for example D:\Software\Airhand), which Setup makes changeable by administrators only; not a drive's root, the Windows folder or a user's folder. Just for you, it can't be in Program Files or the Windows folder: its settings are saved next to it."
+LangString AirhandDirTop 2052 "安装程序将把 Airhand 安装到以下目录。要安装到另一个目录，请点击 [浏览(B)...] 并选择本机硬盘上的其他文件夹。$\r$\n$\r$\n文件夹里已经有别的文件时，装到其中的 Airhand 文件夹里。安装目录会设为只有管理员能修改。"
+LangString AirhandDirTop 1033 "Setup will install Airhand in the following folder. To install somewhere else, click Browse and choose another folder on this computer's hard disks.$\r$\n$\r$\nIf the folder already has other files in it, Airhand goes in an Airhand folder inside it. Setup makes the install folder changeable by administrators only."
 LangString AirhandLockFailed 2052 "无法设置安装目录的访问权限（$0），安装程序将退出。$\r$\n$\r$\n请换一个位置，例如 Program Files。"
 LangString AirhandLockFailed 1033 "Can't set the access rights of the install folder ($0), Setup will exit.$\r$\n$\r$\nPlease choose another place, for example Program Files."
 LangString AirhandDirNotEmpty 2052 "安装目录里已经有别的文件，安装程序将退出。$\r$\n$\r$\n为所有用户安装到 Program Files 以外时，请选择一个新的或者空的文件夹。"
@@ -202,11 +200,14 @@ Function AirhandChooseMode
     ${EndIf}
   ${ElseIf} $AirhandExisting == ""
   ${AndIf} $AirhandAdmin != 1
-    MessageBox MB_YESNOCANCEL|MB_ICONQUESTION "$(AirhandAskAllUsers)" IDYES airhand_all_users IDNO airhand_just_me
-    Quit
-    airhand_all_users:
-    Call AirhandRelaunchElevated
-    airhand_just_me:
+    ; 命令行要了仅为我安装
+    Push $0
+    ClearErrors
+    ${GetOptions} $CMDLINE "/CurrentUser" $0
+    Pop $0
+    ${If} ${Errors}
+      Call AirhandRelaunchElevated
+    ${EndIf}
   ${EndIf}
 FunctionEnd
 
@@ -221,25 +222,10 @@ Function AirhandRelaunchElevated
   Quit
 FunctionEnd
 
-; 安装方式页面：已经装过（按原来的方式升级），或者命令行里指定了方式（例如以管理员身份重新运行时）就不再询问
+; 安装方式页面：不显示（见文件开头）。走到这里时方式已经定了：管理员账户是为所有用户安装（MultiUser 的默认），
+; 已经装过的按原来的方式，普通账户已经以管理员身份重新运行或者命令行要了仅为我安装
 Function AirhandModePagePre
-  ${If} $AirhandExisting != ""
-    Abort
-  ${EndIf}
-  Push $0
-  ClearErrors
-  ${GetOptions} $CMDLINE "/AllUsers" $0
-  ${IfNot} ${Errors}
-    Pop $0
-    Abort
-  ${EndIf}
-  ClearErrors
-  ${GetOptions} $CMDLINE "/CurrentUser" $0
-  ${IfNot} ${Errors}
-    Pop $0
-    Abort
-  ${EndIf}
-  Pop $0
+  Abort
 FunctionEnd
 
 ; $INSTDIR 在 DIR 里面（不是 DIR 本身）的话 RESULT 为 1，否则为 0（不分大小写）
@@ -323,10 +309,8 @@ Function AirhandCheckInstDir
         ${IfThen} $1 == 1 ${|} StrCpy $0 0 ${|}
       ${EndIf}
       Pop $2
-      ${If} $0 == 1
-        Call AirhandDirEmpty
-        ${IfThen} $1 != 1 ${|} StrCpy $0 0 ${|}
-      ${EndIf}
+      ; 不是空的也行：装的时候放进里面的 Airhand 文件夹（AirhandUseSubdir）。浏览对话框里检查的就是选中的文件夹本身
+      ; （"确定"之后才在后面加上 \Airhand），要求空的话"确定"点不了
     ${EndIf}
   ${Else}
     StrCpy $0 1
@@ -338,6 +322,26 @@ Function AirhandCheckInstDir
     ${IfThen} $1 == 1 ${|} StrCpy $0 0 ${|}
   ${EndIf}
   Pop $1
+FunctionEnd
+
+; 为所有用户安装、不在 Program Files 里，选的文件夹里已经有别人的文件（不是升级原来那一份）：装到里面的 Airhand 文件夹里
+Function AirhandUseSubdir
+  Push $0
+  Push $1
+  Call AirhandInProgramFiles
+  ${If} $1 != 1
+  ${AndIf} '"$INSTDIR"' != $AirhandExistingDir
+    Call AirhandDirEmpty
+    ${If} $1 != 1
+      ; 已经在名叫 Airhand 的文件夹里也一样：里面别人的文件收紧权限也去不掉
+      StrCpy $0 "$INSTDIR\Airhand"
+      DetailPrint "$INSTDIR isn't empty, installing in $0"
+      SetOutPath $TEMP
+      StrCpy $INSTDIR $0
+    ${EndIf}
+  ${EndIf}
+  Pop $1
+  Pop $0
 FunctionEnd
 
 ; 为所有用户安装、不在 Program Files 里：复制文件之前把安装目录的所有者和权限换成和 Program Files 一样（见文件开头）。
@@ -514,6 +518,7 @@ FunctionEnd
     Call AirhandCheckRunning
   ${EndIf}
   ${If} $MultiUser.InstallMode == "AllUsers"
+    Call AirhandUseSubdir
     Call AirhandLockInstDir
   ${EndIf}
   ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"

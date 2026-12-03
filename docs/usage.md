@@ -40,7 +40,7 @@ After a network drop the host reconnects automatically with exponential backoff 
 
 ## Windows installation
 
-On Windows Airhand is installed with its installer, either for all users or just for you:
+On Windows Airhand is installed with its installer, for all users (installing just for you is a command-line option, see below):
 
 | | For all users (recommended) | Just for me |
 |---|---|---|
@@ -48,9 +48,9 @@ On Windows Airhand is installed with its installer, either for all users or just
 | Installed into | `C:\Program Files\Airhand` by default, shared by all users | `%LOCALAPPDATA%\Programs\Airhand`, only for you |
 | Host | A system service: the lock screen, the sign-in screen and UAC prompts can be controlled too | Inside the tray process, running as you: the lock screen, the sign-in screen and UAC prompts can't be controlled, and windows running as administrator can only be viewed |
 | Starts automatically | With Windows, so the computer can be controlled before anyone signs in | When you sign in |
-| Install folder | Inside Program Files, or any new (or empty) folder on this computer's hard disks (for example `D:\Software\Airhand`), which Setup makes changeable by administrators only: the service runs the program there as SYSTEM, so ordinary users mustn't be able to change it. Not a drive's root, the Windows folder, a user's folder, a network location or a USB drive. If other accounts you don't trust use this computer, install in Program Files or a folder directly under a drive's root (for example `D:\Airhand`): deeper down, if they created a folder above it, they could swap out the whole thing | Not inside Program Files or the Windows folder: settings are saved next to the program |
+| Install folder | Inside Program Files, or any folder on this computer's hard disks (for example `D:\Software\Airhand`; if the folder you choose already has other files in it, Airhand goes in an `Airhand` folder inside it), which Setup makes changeable by administrators only: the service runs the program there as SYSTEM, so ordinary users mustn't be able to change it. Not a drive's root, the Windows folder, a user's folder, a network location or a USB drive. If other accounts you don't trust use this computer, install in Program Files or a folder directly under a drive's root (for example `D:\Airhand`): deeper down, if they created a folder above it, they could swap out the whole thing | Not inside Program Files or the Windows folder: settings are saved next to the program |
 
-- **First install**: administrator accounts choose in the installer (for all users by default). For other accounts the installer asks first: Yes runs it again as administrator (you'll need an administrator password) to install for all users; No installs just for you
+- **First install**: the installer no longer asks how to install: it installs for all users. On other accounts Windows shows a UAC prompt for an administrator password. To install just for you, run `Airhand_x.y.z_x64-setup.exe /CurrentUser` from a command line; a copy installed just for you before stays that way when upgraded
 - **Upgrading, reinstalling**: the installer keeps the way Airhand was installed and doesn't ask again. The copy installed for all users needs administrator rights; other accounts get an explanation and then a prompt for an administrator password. If the tray was open before the upgrade, it opens again afterwards (when you upgrade someone's computer remotely, the connection comes back)
 - **Switching between the two**: uninstall first, then install again
 
