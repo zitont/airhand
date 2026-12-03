@@ -455,6 +455,40 @@ Function AirhandShareVersion
   Pop $0
 FunctionEnd
 
+; 静默安装时 /D= 指定的安装目录。NSIS 启动时按它设好 $INSTDIR，但模板的 .onInit 里 MultiUser 初始化
+; （以及 AirhandBindInstall 切换安装方式时）又把 $INSTDIR 改回了默认位置（Program Files 或者上次装的位置）；
+; NSIS 自己的命令行副本（$CMDLINE）里已经去掉了 /D=，只能从进程原始的命令行（GetCommandLineW）里再找一次。
+; /D= 必须是最后一个参数、不加引号（NSIS 的规定），所以它后面的全部就是目录。
+; 模板已经按旧的 $INSTDIR 用 SetOutPath 建了目录：换了位置的话，那个目录空着就删掉
+Function AirhandSilentDir
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  System::Call 'kernel32::GetCommandLineW() t .r1'
+  StrLen $2 $1
+  StrCpy $3 0
+  ${DoWhile} $3 < $2
+    StrCpy $0 $1 4 $3
+    ${If} $0 == " /D="
+      IntOp $3 $3 + 4
+      StrCpy $0 $1 "" $3
+      ${If} $0 != ""
+      ${AndIf} $0 != $INSTDIR
+        SetOutPath $TEMP
+        RMDir $INSTDIR
+        StrCpy $INSTDIR $0
+      ${EndIf}
+      ${ExitDo}
+    ${EndIf}
+    IntOp $3 $3 + 1
+  ${Loop}
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
 ; 静默安装在复制文件之前失败：模板已经用 SetOutPath 建好了安装目录，空着的话删掉，然后退出
 Function AirhandQuitBeforeInstall
   SetOutPath $TEMP
@@ -469,6 +503,7 @@ FunctionEnd
   ; 或者目录不合适（/D= 指定的）时失败
   ${If} ${Silent}
     Call AirhandBindInstall
+    Call AirhandSilentDir
     ${If} $AirhandExisting == "AllUsers"
     ${AndIf} $AirhandAdmin != 1
       SetErrorLevel 740 ; ERROR_ELEVATION_REQUIRED
