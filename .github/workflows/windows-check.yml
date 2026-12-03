@@ -21,8 +21,6 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  AIRHAND_SERVER: ${{ vars.AIRHAND_SERVER }}
-  AIRHAND_SERVER_FP: ${{ vars.AIRHAND_SERVER_FP }}
   CARGO_TERM_COLOR: always
 
 defaults:
@@ -36,6 +34,21 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
+
+      # 服务器地址只在配了的时候才设：没配的变量展开成空字符串，设成空的话 option_env! 也算"设了"，
+      # 编译进去的默认服务器就成了 ""（见 client/src-tauri/src/config.rs 的 DEFAULT_SERVER）
+      - name: Server settings
+        env:
+          SERVER: ${{ vars.AIRHAND_SERVER }}
+          SERVER_FP: ${{ vars.AIRHAND_SERVER_FP }}
+        run: |
+          if [ -n "$SERVER" ]; then
+            echo "AIRHAND_SERVER=$SERVER" >> "$GITHUB_ENV"
+            echo "AIRHAND_SERVER_FP=$SERVER_FP" >> "$GITHUB_ENV"
+            echo "Server: $SERVER"
+          else
+            echo "No AIRHAND_SERVER variable: the build connects to 127.0.0.1:4433 by default"
+          fi
 
       - uses: actions/setup-node@v6
         with:
