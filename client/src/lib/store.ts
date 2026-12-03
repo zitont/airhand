@@ -30,6 +30,14 @@ export interface Recent {
   settings: QualitySettings;
 }
 
+/**
+ * 首页（新建连接标签）左边导航选中的页面：远程协助（本设备的控制码 + 连接别的电脑）、全部设备、
+ * 我的设备里的一台、设置。切到别的标签再回来时还在
+ */
+export type HomePage =
+  { kind: "assist" } | { kind: "all" } | { kind: "device"; code: string } | { kind: "settings"; tab: SettingsTab };
+export type SettingsTab = "general" | "network" | "update" | "keys";
+
 /** 等用户确认的操作：关闭控制台会断开所有会话 */
 export type Confirm = null | { kind: "close"; sessions: number };
 
@@ -39,6 +47,8 @@ interface State {
   view: View;
   /** 新建连接标签（总在会话标签后面）；没有会话时一定有 */
   draft: Draft | null;
+  /** 首页显示的页面 */
+  home: HomePage;
   recent: Recent[];
   /** 我的设备：连接过的电脑，最近连过的在前面 */
   devices: SavedDevice[];
@@ -127,6 +137,7 @@ let state: State = {
   sessions: [],
   view: "new",
   draft: emptyDraft(),
+  home: { kind: "assist" },
   recent: [],
   devices: [],
   devicesSaved: false,
@@ -221,6 +232,7 @@ export const store = {
     set({ view, immersive: view === "new" || view === "grid" ? false : state.immersive });
   },
   setImmersive: (immersive: boolean) => set({ immersive }),
+  setHome: (home: HomePage) => set({ home }),
   /** 画面增强：记下来，所有会话马上按它重画 */
   setEnhance: (enhance: EnhanceLevel) => {
     if (enhance === state.enhance) return;

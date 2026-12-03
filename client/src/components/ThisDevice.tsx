@@ -1,4 +1,4 @@
-// 控制台首页的"本机"卡片（桌面版）：本机的控制码、配对码，谁正在控制本机、断开他们。
+// 首页"远程协助"页上的"本设备"卡片（桌面版）：本机的控制码、配对码（复制并分享），谁正在控制本机、断开他们。
 // 和托盘菜单里的一样，打开 Airhand 就能看到，不用再去托盘里找。状态由 Rust 维护（见 src-tauri/src/lib.rs 的 HostView），
 // 托盘菜单里的操作也会更新这里。
 import { useEffect, useState } from "react";
@@ -7,7 +7,7 @@ import { fmtCode } from "../lib/devices";
 import { useT } from "../lib/i18n";
 import { problemText } from "../lib/messages";
 import { useStore } from "../lib/store";
-import { IconCheck, IconCopy, IconInfo, IconMonitor, IconShield, IconWarn } from "./Icons";
+import { IconCheck, IconCopy, IconEye, IconEyeOff, IconInfo, IconShare, IconShield, IconWarn } from "./Icons";
 
 /** 要再点一次才执行的操作：断开别人、让控制码 / 配对失效都不能撤销 */
 const RISKY = new Set<HostAction>(["kickAll", "newCode", "forgetPaired"]);
@@ -64,16 +64,20 @@ export function ThisDevice() {
     : t(online ? "server.short.connected" : pending ? "server.short.connecting" : "server.short.offline");
   const n = host.controllers.length;
 
+  /** 复制并分享：控制码和配对码一起，对方粘贴进控制码输入框就都填好了（见 ConnectCard 的 setFrom） */
+  const shareText =
+    host.code && host.pairing && !host.pairingLocked
+      ? t("assist.shareText", { code: fmtCode(host.code), pairing: fmtCode(host.pairing) })
+      : host.code
+        ? t("assist.shareTextCode", { code: fmtCode(host.code) })
+        : null;
+
   return (
-    <section className={`nt-card host-card ${n > 0 ? "controlled" : ""}`} aria-label={t("host.title")}>
-      <div className="host-head">
-        <div className="host-icon">
-          <IconMonitor size={22} />
-        </div>
+    <section className={`card host-card ${n > 0 ? "controlled" : ""}`} aria-label={t("assist.thisDevice")}>
+      <div className="card-head">
         <div className="host-title">
-          {/* 知道计算机名时上面一行写"本机"，下面是名字；不知道时只写"本机" */}
-          {app?.hostname && <span className="host-kicker">{t("host.title")}</span>}
-          <h2>{app?.hostname || t("host.title")}</h2>
+          <h2>{t("assist.thisDevice")}</h2>
+          {app?.hostname && <span className="muted small">{app.hostname}</span>}
         </div>
         <span className={`host-status ${state}`}>
           <span className={`dot ${state}`} />
@@ -81,111 +85,139 @@ export function ThisDevice() {
         </span>
       </div>
 
-      {host.unavailable ? (
-        <div className="error-box soft left" role="status">
-          <IconInfo size={15} />
-          <span>
-            {t(`host.unavailableHint.${host.unavailable}`)}
-            {host.unavailable === "notRunning" && (
-              <button className="text-btn block-btn" onClick={() => act("startService")}>
-                {t("host.startService")}
-              </button>
-            )}
-          </span>
-        </div>
-      ) : (
-        <>
-          <div className="host-codes">
-            <div className="host-code">
-              <span className="host-label">{t("host.code")}</span>
-              <span className="host-value">{host.code ? fmtCode(host.code) : "––– –––"}</span>
-              <div className="host-actions">
-                <CopyButton text={host.code} />
-                <button
-                  className="text-btn"
-                  disabled={!host.code}
-                  title={t("host.newCodeHint")}
-                  onClick={() => act("newCode")}
-                >
-                  {label("newCode", t("host.newCode"))}
-                </button>
-              </div>
-            </div>
-            <div className="host-code">
-              <span className="host-label">{t("host.pairing")}</span>
-              {host.pairingLocked ? (
-                <span className="host-locked">
-                  <IconWarn size={14} />
-                  {t("host.pairingLocked")}
-                </span>
-              ) : (
-                <button
-                  className="host-value masked"
-                  title={t(showPairing ? "host.hide" : "host.show")}
-                  onClick={() => setShowPairing((v) => !v)}
-                >
-                  {host.pairing ? (showPairing ? fmtCode(host.pairing) : "••• •••") : "––– –––"}
+      <div className="card-body">
+        {host.unavailable ? (
+          <div className="error-box soft left" role="status">
+            <IconInfo size={15} />
+            <span>
+              {t(`host.unavailableHint.${host.unavailable}`)}
+              {host.unavailable === "notRunning" && (
+                <button className="text-btn block-btn" onClick={() => act("startService")}>
+                  {t("host.startService")}
                 </button>
               )}
-              <div className="host-actions">
-                {!host.pairingLocked && <CopyButton text={host.pairing} />}
-                <button className="text-btn" disabled={!host.pairing} onClick={() => act("newPairing")}>
-                  {t("host.newPairing")}
+            </span>
+          </div>
+        ) : (
+          <>
+            <div className="host-codes">
+              <div className="host-code">
+                <span className="host-label">{t("host.code")}</span>
+                <span className="host-value">{host.code ? fmtCode(host.code) : "––– –––"}</span>
+                <div className="host-actions">
+                  <CopyButton text={host.code} />
+                  <button
+                    className="text-btn"
+                    disabled={!host.code}
+                    title={t("host.newCodeHint")}
+                    onClick={() => act("newCode")}
+                  >
+                    {label("newCode", t("host.newCode"))}
+                  </button>
+                </div>
+              </div>
+              <div className="host-code">
+                <span className="host-label">{t("host.pairing")}</span>
+                {host.pairingLocked ? (
+                  <span className="host-locked">
+                    <IconWarn size={14} />
+                    {t("host.pairingLocked")}
+                  </span>
+                ) : (
+                  <span className={`host-value ${showPairing ? "" : "masked"}`}>
+                    {host.pairing ? (showPairing ? fmtCode(host.pairing) : "••••••") : "––– –––"}
+                  </span>
+                )}
+                <div className="host-actions">
+                  {!host.pairingLocked && (
+                    <button
+                      className="icon-btn subtle"
+                      disabled={!host.pairing}
+                      title={t(showPairing ? "host.hide" : "host.show")}
+                      aria-pressed={showPairing}
+                      onClick={() => setShowPairing((v) => !v)}
+                    >
+                      {showPairing ? <IconEyeOff size={15} /> : <IconEye size={15} />}
+                    </button>
+                  )}
+                  {!host.pairingLocked && <CopyButton text={host.pairing} />}
+                  <button className="text-btn" disabled={!host.pairing} onClick={() => act("newPairing")}>
+                    {t("host.newPairing")}
+                  </button>
+                </div>
+              </div>
+              <ShareButton text={shareText} />
+            </div>
+
+            {!online && host.server.state === "disconnected" && (
+              <div className="error-box soft left" role="status">
+                <span className="dot closed" />
+                <span>
+                  {problemText(host.server.reason)}
+                  <span className="muted small block">{t("server.retryLater")}</span>
+                </span>
+              </div>
+            )}
+
+            {n > 0 ? (
+              <div className="host-controlled" role="status">
+                <IconShield size={18} />
+                <div className="host-controlled-body">
+                  <strong>{t("host.controlled", { n })}</strong>
+                  <ul>
+                    {host.controllers.map((c, i) => (
+                      <li key={`${c.ip}-${i}`}>
+                        <span className="host-peer">{c.name || t("host.unknownDevice")}</span>
+                        <span className="muted"> · {c.ip}</span>
+                        {c.safety && (
+                          <span className="muted">
+                            {" · "}
+                            {t("host.safety")} <span className="mono">{c.safety}</span>
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <button className="danger-btn small" onClick={() => act("kickAll")}>
+                  {label("kickAll", t("host.kickAll"))}
                 </button>
               </div>
-            </div>
-          </div>
-
-          {!online && host.server.state === "disconnected" && (
-            <div className="error-box soft left" role="status">
-              <span className="dot closed" />
-              <span>
-                {problemText(host.server.reason)}
-                <span className="muted small block">{t("server.retryLater")}</span>
-              </span>
-            </div>
-          )}
-
-          {n > 0 ? (
-            <div className="host-controlled" role="status">
-              <IconShield size={18} />
-              <div className="host-controlled-body">
-                <strong>{t("host.controlled", { n })}</strong>
-                <ul>
-                  {host.controllers.map((c, i) => (
-                    <li key={`${c.ip}-${i}`}>
-                      <span className="host-peer">{c.name || t("host.unknownDevice")}</span>
-                      <span className="muted"> · {c.ip}</span>
-                      {c.safety && (
-                        <span className="muted">
-                          {" · "}
-                          {t("host.safety")} <span className="mono">{c.safety}</span>
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <button className="danger-btn small" onClick={() => act("kickAll")}>
-                {label("kickAll", t("host.kickAll"))}
-              </button>
-            </div>
-          ) : (
-            <p className="host-idle muted small">
-              {t(host.paired > 0 ? "host.idlePaired" : "host.idle", { n: host.paired })}
-            </p>
-          )}
-
-          {host.paired > 0 && (
-            <div className="host-foot">
-              <button className="text-btn subtle" onClick={() => act("forgetPaired")}>
-                {label("forgetPaired", t("host.forgetPaired", { n: host.paired }))}
-              </button>
-            </div>
-          )}
-        </>
-      )}
+            ) : (
+              <p className="host-idle muted small">
+                {t(host.paired > 0 ? "host.idlePaired" : "host.idle", { n: host.paired })}
+                {host.paired > 0 && (
+                  <button className="text-btn subtle" onClick={() => act("forgetPaired")}>
+                    {label("forgetPaired", t("host.forgetPaired", { n: host.paired }))}
+                  </button>
+                )}
+              </p>
+            )}
+          </>
+        )}
+      </div>
     </section>
+  );
+}
+
+/** 复制并分享：复制之后短暂显示"已复制" */
+function ShareButton({ text }: { text: string | null }) {
+  const t = useT();
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const timer = window.setTimeout(() => setDone(false), 1500);
+    return () => clearTimeout(timer);
+  }, [done]);
+  return (
+    <button
+      className={`outline-btn host-share ${done ? "done" : ""}`}
+      disabled={!text}
+      onClick={() => text && void navigator.clipboard?.writeText(text).then(() => setDone(true))}
+    >
+      {done ? <IconCheck size={15} /> : <IconShare size={15} />}
+      <span>{t(done ? "host.copied" : "assist.share")}</span>
+    </button>
   );
 }
 

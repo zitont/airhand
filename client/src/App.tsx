@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { ConfirmDialog } from "./components/ConfirmDialog";
-import { ConnectView } from "./components/ConnectView";
 import { GridView } from "./components/GridView";
+import { Home } from "./components/Home";
 import { Popouts } from "./components/PopoutView";
 import { SessionView } from "./components/SessionView";
 import { TitleBar } from "./components/TitleBar";
@@ -70,7 +70,10 @@ function Console() {
     const unClose = api.frame?.onCloseRequested(allowClose);
     const onKey = (e: KeyboardEvent) => {
       // 屏蔽 WebView 自带的刷新/查找/打印等快捷键，避免误触
-      if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && ["r", "p", "f", "g", "j", "u"].includes(e.key.toLowerCase()))) {
+      if (
+        e.key === "F5" ||
+        ((e.ctrlKey || e.metaKey) && ["r", "p", "f", "g", "j", "u"].includes(e.key.toLowerCase()))
+      ) {
         e.preventDefault();
       } else if (shortcut(e)) {
         e.preventDefault();
@@ -127,7 +130,7 @@ function Console() {
         ) : active ? (
           <SessionView key={active.id} s={active} />
         ) : (
-          <ConnectView />
+          <Home />
         )}
       </main>
       <ConfirmDialog />

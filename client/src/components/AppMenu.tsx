@@ -43,7 +43,9 @@ export function SettingsButton() {
   const t = useT();
   const { open, close, toggle } = useMenu();
   // 找到了新版本：齿轮上一个小点，提示里写着版本号
-  const update = useStore((s) => (s.update?.enabled && s.update.state === "available" ? s.update.release.version : null));
+  const update = useStore((s) =>
+    s.update?.enabled && s.update.state === "available" ? s.update.release.version : null,
+  );
   const title = update ? `${t("menu.title")} · ${t("update.badge", { version: update })}` : t("menu.title");
   return (
     <div className="menu-anchor">
@@ -74,7 +76,9 @@ function AppMenu({ onClose }: { onClose: () => void }) {
         <Logo size={38} />
         <div className="am-head-text">
           <div className="am-name">Airhand</div>
-          <div className="muted small">{t(web ? "menu.versionWeb" : "menu.version", { version: app?.version ?? "—" })}</div>
+          <div className="muted small">
+            {t(web ? "menu.versionWeb" : "menu.version", { version: app?.version ?? "—" })}
+          </div>
         </div>
       </div>
 
@@ -139,7 +143,7 @@ const CHANNELS: UpdateChannel[] = ["stable", "prerelease"];
  * 自动更新（桌面版，有更新源的构建才有）：现在怎么样、一个按钮（检查 / 更新 / 重试）、更新通道、自动检查。
  * 检查、下载、安装都在 Rust 里（托盘菜单里也有同样的选项），这里只显示和转达
  */
-function UpdateGroup() {
+export function UpdateGroup() {
   const t = useT();
   const u = useStore((s) => s.update);
   const updates = api.updates;
@@ -256,7 +260,7 @@ function UpdateButton({ u }: { u: UpdateStatus }) {
 }
 
 /** 长路径只在分隔符后面换行，不把文件名从中间断开 */
-function breakablePath(path: string): ReactNode[] {
+export function breakablePath(path: string): ReactNode[] {
   return path.split(/(?<=[\\/])/).map((part, i) => (
     <span key={i}>
       {part}
@@ -266,7 +270,7 @@ function breakablePath(path: string): ReactNode[] {
 }
 
 /** 复制配置文件的路径（复制不了就什么也不做，路径本身也可以选中复制） */
-function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text }: { text: string }) {
   const t = useT();
   const [done, setDone] = useState(false);
   useEffect(() => {
@@ -290,7 +294,7 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-function Keys({ keys, children }: { keys: string[]; children: ReactNode }) {
+export function Keys({ keys, children }: { keys: string[]; children: ReactNode }) {
   return (
     <>
       <span className="keys">
@@ -319,7 +323,12 @@ export function LangSwitch() {
   return (
     <div className="segmented lang-switch" role="group" aria-label="Language / 语言" title="Language / 语言">
       {LANGS.map((l) => (
-        <button key={l.id} className={lang === l.id ? "active" : ""} aria-pressed={lang === l.id} onClick={() => choose(l.id)}>
+        <button
+          key={l.id}
+          className={lang === l.id ? "active" : ""}
+          aria-pressed={lang === l.id}
+          onClick={() => choose(l.id)}
+        >
           {l.label}
         </button>
       ))}
@@ -354,6 +363,15 @@ export function ServerIndicator() {
 }
 
 function ServerPanel({ onClose }: { onClose: () => void }) {
+  return (
+    <Popover className="server-panel" onClose={onClose}>
+      <ServerDetails />
+    </Popover>
+  );
+}
+
+/** 服务器的详情：状态、连不上的原因、地址（桌面版可以改）。弹出层和设置页的"网络"里都是它 */
+export function ServerDetails() {
   const t = useT();
   const status = useStore(serverStatus);
   const server = useStore((s) => s.server);
@@ -364,7 +382,7 @@ function ServerPanel({ onClose }: { onClose: () => void }) {
   // 刚换了服务器设置、和控制端服务断开的那一下也写"正在连接"
   const state = switching && server.state === "disconnected" ? "connecting" : server.state;
   return (
-    <Popover className="server-panel" onClose={onClose}>
+    <>
       <div className="sp-head">
         <span className={`sp-icon ${status}`}>
           <IconServer size={18} />
@@ -383,7 +401,9 @@ function ServerPanel({ onClose }: { onClose: () => void }) {
           <IconWarn size={15} />
           <span>
             {problemText(problem)}
-            <span className="block sp-retry">{t(server.state === "connecting" ? "server.retrying" : "server.retryLater")}</span>
+            <span className="block sp-retry">
+              {t(server.state === "connecting" ? "server.retrying" : "server.retryLater")}
+            </span>
           </span>
         </div>
       )}
@@ -422,7 +442,7 @@ function ServerPanel({ onClose }: { onClose: () => void }) {
       )}
 
       {!editing && <p className="sp-hint">{t("server.hint")}</p>}
-    </Popover>
+    </>
   );
 }
 
@@ -430,7 +450,13 @@ function ServerPanel({ onClose }: { onClose: () => void }) {
  * 改服务器地址和证书指纹（桌面版）。规则和 Rust 的一样（见 server-config.ts），填得不对时就在输入框下面说明、不让保存。
  * 保存后 Rust 写进 config.toml，本机的被控端和控制台马上换过去；`changed`：设置变了（和控制端服务的连接会断开一下）
  */
-function ServerForm({ onCancel, onSaved }: { onCancel: () => void; onSaved: (cfg: ServerConfig, changed: boolean) => void }) {
+function ServerForm({
+  onCancel,
+  onSaved,
+}: {
+  onCancel: () => void;
+  onSaved: (cfg: ServerConfig, changed: boolean) => void;
+}) {
   const t = useT();
   const settings = api.serverSettings!;
   const [cfg, setCfg] = useState<ServerConfig | null>(null);

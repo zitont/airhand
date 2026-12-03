@@ -1,9 +1,10 @@
-// 新建连接标签（控制台首页）：左边是"我的设备"（连接过的电脑，保存在 config.toml 里），点一下就连；
-// 右边上面是本机（桌面版：控制码、配对码、谁正在控制本机，见 ThisDevice），下面输入控制码连接别的电脑。
+// 首页（新建连接标签，见 Home.tsx）上的两块：
+// * ConnectCard："远程协助"页上的"远控伙伴设备"：输入对方的控制码（要时还有配对码）、选画质，连接别的电脑；
+// * AllDevices："全部设备"页：我的设备（连接过的电脑，保存在 config.toml 里），点一下打开它的详情页。
 //
 // 输入的内容放在 store 里（Draft），切到别的标签再回来时还在。
 import { useEffect, useRef, useState } from "react";
-import { api, type SavedDevice } from "../lib/api";
+import type { SavedDevice } from "../lib/api";
 import { fmtCode, forgetDevice, openSession, renameDevice, resetDraft, restoreDevice } from "../lib/actions";
 import { deviceTitle, matchDevice, relativeTime } from "../lib/devices";
 import { getLang, useT } from "../lib/i18n";
@@ -14,17 +15,17 @@ import type { RemoteSession } from "../lib/session";
 import { store, useSession, useStore, type Draft } from "../lib/store";
 
 /** 这些问题要用户输入配对码（对方的身份变了也是：重新配对才认新的身份） */
-const PAIRING_PROBLEMS = new Set(["pairingRequired", "pairingFailed", "pairingUnavailable", "hostKeyChanged"]);
-import { IconBolt, IconClose, IconMonitor, IconPencil, IconSearch, IconWarn } from "./Icons";
-import { ThisDevice } from "./ThisDevice";
+export const PAIRING_PROBLEMS = new Set(["pairingRequired", "pairingFailed", "pairingUnavailable", "hostKeyChanged"]);
+import { IconBolt, IconClose, IconPencil, IconSearch, IconWarn } from "./Icons";
 
-export function ConnectView() {
+export function ConnectCard() {
   const t = useT();
   const draft = useStore((s) => s.draft);
   const server = useStore((s) => s.server);
   const serverProblem = useStore((s) => s.serverProblem);
   const decoders = useStore((s) => s.decoders);
   const devices = useStore((s) => s.devices);
+  const home = useStore((s) => s.home);
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
 
   // 新建连接标签总是有的时候才显示这一页；万一没有（例如状态不一致），补一个
@@ -40,7 +41,7 @@ export function ConnectView() {
     const digits = store.get().draft?.digits ?? [];
     const i = digits.findIndex((d) => !d);
     inputs.current[i < 0 ? 5 : i]?.focus();
-  }, []);
+  }, [home]);
   useEffect(() => {
     // 要配对码时光标留在配对码里
     if (!busy && error && !PAIRING_PROBLEMS.has(error.kind)) inputs.current[5]?.focus();
@@ -85,175 +86,164 @@ export function ConnectView() {
     void openSession(code, presetSettings(preset, codec), { pairing: pairingReady ? pairing : null });
   };
 
-  /** 我的设备：用上次的画质连（没记下画质的用默认预设） */
-  const openDevice = (d: SavedDevice) => void openSession(d.code, d.quality ?? presetSettings(preset, codec));
-
   return (
-    <div className="home">
-      <aside className="home-side">
-        <MyDevices onOpen={openDevice} disabled={busy || !online} />
-      </aside>
-      <div className="newtab">
-        <div className="nt-wrap">
-          {api.host && <ThisDevice />}
-            <section className="nt-card">
-              <div className="nt-head">
-                <div className="hero-icon">
-                  <IconMonitor size={26} />
-                </div>
-                <h1>{t("connect.title")}</h1>
-                <p className="muted">{t("connect.hint")}</p>
-              </div>
-
-              <div className="nt-field">
-                <div className="nt-label">
-                  <span>
-                    {t("connect.code")}
-                    {known && <span className="nt-known">{t("devices.known", { name: deviceTitle(known) })}</span>}
-                  </span>
-                  {code.length > 0 && !busy && (
-                    <button className="text-btn" onClick={() => (resetDraft(), inputs.current[0]?.focus())}>
-                      {t("connect.clear")}
-                    </button>
-                  )}
-                </div>
-                <div
-                  className={`code-inputs ${error ? "invalid" : ""}`}
-                  onPaste={(e) => (e.preventDefault(), setFrom(0, e.clipboardData.getData("text")))}
-                >
-                  {digits.map((d, i) => (
-                    <input
-                      key={i}
-                      ref={(el) => {
-                        inputs.current[i] = el;
-                      }}
-                      className={`code-box ${d ? "filled" : ""} ${i === 3 ? "gap" : ""}`}
-                      value={d}
-                      inputMode="numeric"
-                      autoComplete="off"
-                      maxLength={1}
-                      disabled={busy}
-                      aria-label={`${t("connect.code")} ${i + 1}`}
-                      onFocus={(e) => e.target.select()}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        if (v.length > 1) return setFrom(i, v);
-                        if (/^\d$/.test(v)) setFrom(i, v);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Backspace") {
-                          e.preventDefault();
-                          const next = [...digits];
-                          if (next[i]) next[i] = "";
-                          else if (i > 0) {
-                            next[i - 1] = "";
-                            inputs.current[i - 1]?.focus();
-                          }
-                          store.patchDraft({ digits: next, error: null });
-                        } else if (e.key === "Delete") {
-                          e.preventDefault();
-                          const next = [...digits];
-                          next[i] = "";
-                          store.patchDraft({ digits: next, error: null });
-                        } else if (e.key === "ArrowLeft" && i > 0) inputs.current[i - 1]?.focus();
-                        else if (e.key === "ArrowRight" && i < 5) inputs.current[i + 1]?.focus();
-                        else if (e.key === "Home") inputs.current[0]?.focus();
-                        else if (e.key === "End") inputs.current[5]?.focus();
-                        else if (e.key === "Enter") connect();
-                      }}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              {showPairing && (
-                <div className="nt-field">
-                  <div className="nt-label">
-                    <span>{t("connect.pairing")}</span>
-                  </div>
-                  <input
-                    className={`pairing-input ${pairingProblem && !pairingReady ? "invalid" : ""}`}
-                    value={pairing}
-                    inputMode="numeric"
-                    autoComplete="off"
-                    maxLength={7}
-                    placeholder="000 000"
-                    disabled={busy}
-                    aria-label={t("connect.pairing")}
-                    autoFocus={!!pairingProblem}
-                    onChange={(e) => store.patchDraft({ pairing: e.target.value.replace(/\D/g, "").slice(0, 6) })}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") connect();
-                    }}
-                  />
-                  <div className="preset-desc muted small">{t("connect.pairingHint")}</div>
-                </div>
-              )}
-
-              <div className="nt-field">
-                <div className="nt-label">
-                  <span>{t("connect.quality")}</span>
-                </div>
-                <div className="segmented presets">
-                  {PRESETS.map((p) => (
-                    <button
-                      key={p.id}
-                      className={preset === p.id ? "active" : ""}
-                      title={presetDesc(p.id)}
-                      onClick={() => store.patchDraft({ preset: p.id })}
-                      disabled={busy}
-                    >
-                      {presetName(p.id)}
-                    </button>
-                  ))}
-                </div>
-                <div className="preset-desc muted small">
-                  {presetDesc(preset)} · {t("connect.prefer", { codec: CODEC_LABEL[codec] })}
-                </div>
-              </div>
-
-              {error && (
-                <div className="error-box" role="alert">
-                  <IconWarn size={15} />
-                  <span>{problemText(error)}</span>
-                </div>
-              )}
-              {/* 连不上服务器：说明为什么连接按钮不能点（会自动重试，重试期间也留着） */}
-              {!online && serverProblem && (
-                <div className="error-box soft" role="status">
-                  <span className={`dot ${server.state === "connecting" ? "connecting" : "closed"}`} />
-                  <span>
-                    {problemText(serverProblem)}
-                    <span className="muted small block">
-                      {t(server.state === "connecting" ? "server.retrying" : "server.retryLater")}
-                    </span>
-                  </span>
-                </div>
-              )}
-
-              <button className="primary-btn" disabled={!ready || busy || !online} onClick={connect}>
-                {busy ? <span className="spinner" /> : <IconBolt size={18} />}
-                <span>{busy ? t("connect.busy") : !online ? t("connect.waitServer") : t("connect.go")}</span>
-              </button>
-            </section>
+    <section className="card connect-card">
+      <div className="card-head">
+        <div>
+          <h2>{t("assist.partner")}</h2>
+          <p className="muted small">{t("connect.hint")}</p>
         </div>
       </div>
-    </div>
+      <div className="card-body">
+        <div className="nt-field">
+          <div className="nt-label">
+            <span>
+              {t("connect.code")}
+              {known && <span className="nt-known">{t("devices.known", { name: deviceTitle(known) })}</span>}
+            </span>
+            {code.length > 0 && !busy && (
+              <button className="text-btn" onClick={() => (resetDraft(), inputs.current[0]?.focus())}>
+                {t("connect.clear")}
+              </button>
+            )}
+          </div>
+          <div
+            className={`code-inputs ${error ? "invalid" : ""}`}
+            onPaste={(e) => (e.preventDefault(), setFrom(0, e.clipboardData.getData("text")))}
+          >
+            {digits.map((d, i) => (
+              <input
+                key={i}
+                ref={(el) => {
+                  inputs.current[i] = el;
+                }}
+                className={`code-box ${d ? "filled" : ""} ${i === 3 ? "gap" : ""}`}
+                value={d}
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={1}
+                disabled={busy}
+                aria-label={`${t("connect.code")} ${i + 1}`}
+                onFocus={(e) => e.target.select()}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v.length > 1) return setFrom(i, v);
+                  if (/^\d$/.test(v)) setFrom(i, v);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Backspace") {
+                    e.preventDefault();
+                    const next = [...digits];
+                    if (next[i]) next[i] = "";
+                    else if (i > 0) {
+                      next[i - 1] = "";
+                      inputs.current[i - 1]?.focus();
+                    }
+                    store.patchDraft({ digits: next, error: null });
+                  } else if (e.key === "Delete") {
+                    e.preventDefault();
+                    const next = [...digits];
+                    next[i] = "";
+                    store.patchDraft({ digits: next, error: null });
+                  } else if (e.key === "ArrowLeft" && i > 0) inputs.current[i - 1]?.focus();
+                  else if (e.key === "ArrowRight" && i < 5) inputs.current[i + 1]?.focus();
+                  else if (e.key === "Home") inputs.current[0]?.focus();
+                  else if (e.key === "End") inputs.current[5]?.focus();
+                  else if (e.key === "Enter") connect();
+                }}
+              />
+            ))}
+          </div>
+        </div>
+
+        {showPairing && (
+          <div className="nt-field">
+            <div className="nt-label">
+              <span>{t("connect.pairing")}</span>
+            </div>
+            <input
+              className={`pairing-input ${pairingProblem && !pairingReady ? "invalid" : ""}`}
+              value={pairing}
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={7}
+              placeholder="000 000"
+              disabled={busy}
+              aria-label={t("connect.pairing")}
+              autoFocus={!!pairingProblem}
+              onChange={(e) => store.patchDraft({ pairing: e.target.value.replace(/\D/g, "").slice(0, 6) })}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") connect();
+              }}
+            />
+            <div className="preset-desc muted small">{t("connect.pairingHint")}</div>
+          </div>
+        )}
+
+        <div className="nt-field">
+          <div className="nt-label">
+            <span>{t("connect.quality")}</span>
+          </div>
+          <div className="segmented presets">
+            {PRESETS.map((p) => (
+              <button
+                key={p.id}
+                className={preset === p.id ? "active" : ""}
+                title={presetDesc(p.id)}
+                onClick={() => store.patchDraft({ preset: p.id })}
+                disabled={busy}
+              >
+                {presetName(p.id)}
+              </button>
+            ))}
+          </div>
+          <div className="preset-desc muted small">
+            {presetDesc(preset)} · {t("connect.prefer", { codec: CODEC_LABEL[codec] })}
+          </div>
+        </div>
+
+        {error && (
+          <div className="error-box" role="alert">
+            <IconWarn size={15} />
+            <span>{problemText(error)}</span>
+          </div>
+        )}
+        {/* 连不上服务器：说明为什么连接按钮不能点（会自动重试，重试期间也留着） */}
+        {!online && serverProblem && (
+          <div className="error-box soft" role="status">
+            <span className={`dot ${server.state === "connecting" ? "connecting" : "closed"}`} />
+            <span>
+              {problemText(serverProblem)}
+              <span className="muted small block">
+                {t(server.state === "connecting" ? "server.retrying" : "server.retryLater")}
+              </span>
+            </span>
+          </div>
+        )}
+
+        <button className="primary-btn" disabled={!ready || busy || !online} onClick={connect}>
+          {busy ? <span className="spinner" /> : <IconBolt size={18} />}
+          <span>{busy ? t("connect.busy") : !online ? t("connect.waitServer") : t("connect.go")}</span>
+        </button>
+      </div>
+    </section>
   );
 }
 
 /** 超过这么多台时显示搜索框 */
 const SEARCH_FROM = 7;
 
-/** 我的设备：连接过的电脑，最近连过的在前面。点一下就连；可以重命名、移除（能撤销） */
-function MyDevices({ onOpen, disabled }: { onOpen: (d: SavedDevice) => void; disabled: boolean }) {
+/** 全部设备：连接过的电脑，最近连过的在前面。点一下打开详情页；可以重命名、移除（能撤销） */
+export function AllDevices({ removedFirst }: { removedFirst?: SavedDevice }) {
   const t = useT();
   const devices = useStore((s) => s.devices);
   const saved = useStore((s) => s.devicesSaved);
   const sessions = useStore((s) => s.sessions);
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
-  const [removed, setRemoved] = useState<SavedDevice | null>(null);
+  // 在详情页上移除的：到这里来还能撤销
+  const [removed, setRemoved] = useState<SavedDevice | null>(removedFirst ?? null);
+  const onOpen = (d: SavedDevice) => store.setHome({ kind: "device", code: d.code });
 
   // 撤销的机会只保留一会儿
   useEffect(() => {
@@ -267,13 +257,6 @@ function MyDevices({ onOpen, disabled }: { onOpen: (d: SavedDevice) => void; dis
 
   return (
     <section className="nt-devices">
-      <div className="section-title">
-        <span>
-          <IconMonitor size={14} />
-          {t("devices.title")}
-          {devices.length > 0 && <span className="count">{devices.length}</span>}
-        </span>
-      </div>
       {devices.length >= SEARCH_FROM && (
         <label className="nt-search">
           <IconSearch size={14} />
@@ -307,7 +290,7 @@ function MyDevices({ onOpen, disabled }: { onOpen: (d: SavedDevice) => void; dis
             key={d.code}
             d={d}
             session={open.get(d.code)}
-            disabled={disabled}
+            disabled={false}
             editing={editing === d.code}
             onOpen={() => onOpen(d)}
             onEdit={(on) => setEditing(on ? d.code : null)}
@@ -324,7 +307,7 @@ function MyDevices({ onOpen, disabled }: { onOpen: (d: SavedDevice) => void; dis
       ) : (
         shown.length === 0 && <p className="nt-empty muted small">{t("devices.noMatch")}</p>
       )}
-      {devices.length > 0 && <p className="home-side-hint muted small">{t(saved ? "devices.hint" : "devices.hintWeb")}</p>}
+      {devices.length > 0 && <p className="page-hint muted small">{t(saved ? "devices.hint" : "devices.hintWeb")}</p>}
     </section>
   );
 }

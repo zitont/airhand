@@ -114,7 +114,7 @@ export default {
 
   // 新建连接
   "connect.title": "连接到远程电脑",
-  "connect.hint": "对方打开 Airhand，首页上就有 6 位控制码（也在托盘图标的菜单里）",
+  "connect.hint": "对方打开 Airhand，在“远程协助”页上就有 6 位控制码（也在托盘图标的菜单里）",
   "connect.prefer": "优先使用 {codec}",
   "connect.busy": "正在连接…",
   "connect.waitServer": "等待服务器连接…",
@@ -128,7 +128,7 @@ export default {
 
   // 我的设备（新建连接页）
   "devices.title": "我的设备",
-  "devices.hint": "连接过的电脑自动保存在这里，点一下就连",
+  "devices.hint": "连接过的电脑自动保存在这里，点开可以连接、改名或移除",
   "devices.hintWeb": "网页版不保存，刷新页面后清空",
   "devices.empty": "连接过的电脑会自动保存在这里，下次点一下就能连上",
   "devices.search": "搜索名称或控制码",
@@ -141,6 +141,24 @@ export default {
   "devices.known": "我的设备：{name}",
 
   // 首页的"本机"（桌面版，见 ThisDevice）
+  "nav.label": "导航",
+  "nav.allDevices": "全部设备",
+  "nav.assist": "远程协助",
+  "nav.startAssist": "开始协助",
+  "assist.thisDevice": "本设备",
+  "assist.partner": "远控伙伴设备",
+  "assist.share": "复制并分享",
+  "assist.shareText": "用 Airhand 连接我的电脑：控制码 {code}，配对码 {pairing}",
+  "assist.shareTextCode": "用 Airhand 连接我的电脑：控制码 {code}",
+  "device.lastUsed": "上次连接 {time}",
+  "device.name": "设备名",
+  "device.os": "系统",
+  "device.switchTo": "切换到这个连接",
+  "device.enterPairing": "去输入配对码",
+  "settings.tab.general": "常规",
+  "settings.tab.network": "网络",
+  "settings.tab.update": "更新",
+  "settings.tab.keys": "快捷键",
   "host.title": "本机",
   "host.code": "本机控制码",
   "host.pairing": "配对码",

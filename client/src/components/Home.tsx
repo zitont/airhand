@@ -1,0 +1,504 @@
+// 首页（新建连接标签）：左边是导航，右边是选中的页面（选中哪一页记在 store.home，切到别的标签再回来时还在）。
+//
+// 导航：
+// * 我的设备：最近连过的几台（点开是它的详情页，在那里连接、改名、移除），和"全部设备"；
+// * 远程协助 → 开始协助：本设备的控制码、配对码（桌面版，见 ThisDevice），和输入控制码连接别的电脑（ConnectCard）；
+// * 设置（最下面）：常规、网络（服务器）、更新（桌面版）、快捷键（桌面版）。标题栏的齿轮里也有同样的设置，会话中也能用。
+import { useEffect, useState, type ReactNode } from "react";
+import { api, type SavedDevice } from "../lib/api";
+import { forgetDevice, openSession, renameDevice } from "../lib/actions";
+import { bestCodec } from "../lib/codec";
+import { deviceTitle, fmtCode, relativeTime } from "../lib/devices";
+import { getLang, useT } from "../lib/i18n";
+import { problemText, sessionStateText } from "../lib/messages";
+import {
+  DEFAULT_PRESET,
+  PRESETS,
+  matchPreset,
+  presetDesc,
+  presetName,
+  presetSettings,
+  type PresetId,
+} from "../lib/presets";
+import { store, useSession, useStore, type HomePage, type SettingsTab } from "../lib/store";
+import { breakablePath, CopyButton, Keys, LangSwitch, ServerDetails, UpdateGroup } from "./AppMenu";
+import { AllDevices, ConnectCard, PAIRING_PROBLEMS } from "./ConnectView";
+import {
+  IconAssist,
+  IconBolt,
+  IconChevron,
+  IconFile,
+  IconGlobe,
+  IconGrid,
+  IconMonitor,
+  IconPencil,
+  IconSettings,
+  IconTrash,
+  IconWarn,
+} from "./Icons";
+import { ThisDevice } from "./ThisDevice";
+
+/** 导航里"我的设备"下面最多列出这么多台（最近连过的），其余的在"全部设备"里 */
+const NAV_DEVICES = 5;
+
+export function Home() {
+  const page = useStore((s) => s.home);
+  const devices = useStore((s) => s.devices);
+  // 详情页上的那台被移除了（例如在别的地方）：回到全部设备
+  const missing = page.kind === "device" && !devices.some((d) => d.code === page.code);
+  useEffect(() => {
+    if (missing) store.setHome({ kind: "all" });
+  }, [missing]);
+
+  return (
+    <div className="home">
+      <Nav page={page} />
+      <div className="home-page" key={pageKey(page)}>
+        <div className="page-wrap">
+          {page.kind === "assist" && <AssistPage />}
+          {page.kind === "all" && <AllDevicesPage removed={removedOnDetail} />}
+          {page.kind === "device" && !missing && <DevicePage code={page.code} />}
+          {page.kind === "settings" && <SettingsPage tab={page.tab} />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const pageKey = (p: HomePage) => (p.kind === "device" ? `device-${p.code}` : p.kind);
+
+/** 在详情页上移除的那台：到全部设备页还能撤销（只用一次） */
+let removedOnDetail: SavedDevice | undefined;
+
+// ───────────────────────── 导航 ─────────────────────────
+
+function Nav({ page }: { page: HomePage }) {
+  const t = useT();
+  const devices = useStore((s) => s.devices);
+  const sessions = useStore((s) => s.sessions);
+  const [devicesOpen, setDevicesOpen] = useState(true);
+  const [assistOpen, setAssistOpen] = useState(true);
+  const go = (p: HomePage) => store.setHome(p);
+  const open = new Set(sessions.map((s) => s.code));
+  // 正在看的那台不在最近几台里时也列出来，选中的一项总看得到
+  let listed = devices.slice(0, NAV_DEVICES);
+  if (page.kind === "device" && !listed.some((d) => d.code === page.code)) {
+    const d = devices.find((d) => d.code === page.code);
+    if (d) listed = [...listed, d];
+  }
+
+  return (
+    <nav className="home-nav" aria-label={t("nav.label")}>
+      <div className="nav-scroll">
+        <NavGroup
+          icon={<IconMonitor size={17} />}
+          label={t("devices.title")}
+          open={devicesOpen}
+          onToggle={setDevicesOpen}
+        >
+          {listed.map((d) => (
+            <NavItem
+              key={d.code}
+              active={page.kind === "device" && page.code === d.code}
+              icon={<span className="nav-avatar">{deviceTitle(d).slice(0, 1).toUpperCase()}</span>}
+              label={deviceTitle(d)}
+              live={open.has(d.code)}
+              title={`${deviceTitle(d)} · ${fmtCode(d.code)}`}
+              onClick={() => go({ kind: "device", code: d.code })}
+            />
+          ))}
+          <NavItem
+            active={page.kind === "all"}
+            icon={<IconGrid size={17} />}
+            label={t("nav.allDevices")}
+            count={devices.length || undefined}
+            onClick={() => go({ kind: "all" })}
+          />
+        </NavGroup>
+        <NavGroup icon={<IconAssist size={17} />} label={t("nav.assist")} open={assistOpen} onToggle={setAssistOpen}>
+          <NavItem
+            active={page.kind === "assist"}
+            icon={<IconBolt size={17} />}
+            label={t("nav.startAssist")}
+            onClick={() => go({ kind: "assist" })}
+          />
+        </NavGroup>
+      </div>
+      <div className="nav-foot">
+        <NavItem
+          active={page.kind === "settings"}
+          icon={<IconSettings size={17} />}
+          label={t("menu.title")}
+          dot={useStore((s) => !!(s.update?.enabled && s.update.state === "available"))}
+          onClick={() => go({ kind: "settings", tab: page.kind === "settings" ? page.tab : "general" })}
+        />
+      </div>
+    </nav>
+  );
+}
+
+function NavGroup({
+  icon,
+  label,
+  open,
+  onToggle,
+  children,
+}: {
+  icon: ReactNode;
+  label: string;
+  open: boolean;
+  onToggle: (open: boolean) => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="nav-group">
+      <button className="nav-group-head" aria-expanded={open} onClick={() => onToggle(!open)}>
+        <span className="nav-icon">{icon}</span>
+        <span className="nav-label">{label}</span>
+        <IconChevron size={15} className={`nav-chevron ${open ? "open" : ""}`} />
+      </button>
+      {open && <div className="nav-items">{children}</div>}
+    </div>
+  );
+}
+
+function NavItem({
+  active,
+  icon,
+  label,
+  title,
+  count,
+  live,
+  dot,
+  onClick,
+}: {
+  active: boolean;
+  icon: ReactNode;
+  label: string;
+  title?: string;
+  count?: number;
+  /** 有打开着的会话 */
+  live?: boolean;
+  /** 右上角的小点（设置：有新版本） */
+  dot?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      className={`nav-item ${active ? "active" : ""}`}
+      aria-current={active ? "page" : undefined}
+      title={title ?? label}
+      onClick={onClick}
+    >
+      <span className="nav-icon">
+        {icon}
+        {dot && <span className="title-dot" />}
+      </span>
+      <span className="nav-label">{label}</span>
+      {live && <span className="dot live" />}
+      {count !== undefined && <span className="nav-count">{count}</span>}
+    </button>
+  );
+}
+
+// ───────────────────────── 远程协助 ─────────────────────────
+
+function AssistPage() {
+  const t = useT();
+  return (
+    <>
+      <h1 className="page-title">{t("nav.assist")}</h1>
+      {api.host && <ThisDevice />}
+      <ConnectCard />
+    </>
+  );
+}
+
+// ───────────────────────── 全部设备 ─────────────────────────
+
+function AllDevicesPage({ removed }: { removed: SavedDevice | undefined }) {
+  const t = useT();
+  const count = useStore((s) => s.devices.length);
+  // 只撤销一次：离开再回来就没有了
+  const [first] = useState(() => {
+    removedOnDetail = undefined;
+    return removed;
+  });
+  return (
+    <>
+      <h1 className="page-title">
+        {t("nav.allDevices")}
+        {count > 0 && <span className="page-count">{count}</span>}
+      </h1>
+      <AllDevices removedFirst={first} />
+    </>
+  );
+}
+
+// ───────────────────────── 一台设备 ─────────────────────────
+
+function DevicePage({ code }: { code: string }) {
+  const t = useT();
+  const d = useStore((s) => s.devices.find((x) => x.code === code))!;
+  const session = useStore((s) => s.sessions.find((x) => x.code === code));
+  const draft = useStore((s) => s.draft);
+  const server = useStore((s) => s.server);
+  const decoders = useStore((s) => s.decoders);
+  useSession(session);
+  const [renaming, setRenaming] = useState(false);
+  // 画质：默认用上次的（没记下的用默认预设）；选了别的就按选的连
+  const last = d.quality ? matchPreset(d.quality) : null;
+  const [choice, setChoice] = useState<PresetId | null>(null);
+  const fallback = draft?.preset ?? DEFAULT_PRESET;
+  /** 选中的预设；null = 自定义（上次的画质不是哪个预设） */
+  const selected = choice ?? (d.quality ? last : fallback);
+
+  const title = deviceTitle(d);
+  const online = server.state === "connected";
+  // openSession 把连接中、连不上的原因放在新建连接标签的输入里（Draft）：是这台的才显示
+  const mine = draft?.digits.join("") === code;
+  const busy = !!draft?.busy && mine;
+  const error = mine && !draft?.busy ? draft?.error : null;
+  const codec = bestCodec(decoders);
+  const settings = choice ? presetSettings(choice, codec) : (d.quality ?? presetSettings(fallback, codec));
+  const connect = () => {
+    if (!busy && (online || session)) void openSession(code, settings);
+  };
+  const remove = () => {
+    forgetDevice(code);
+    removedOnDetail = d;
+    store.setHome({ kind: "all" });
+  };
+
+  const status = session
+    ? session.state === "live"
+      ? t("devices.open")
+      : sessionStateText(session)
+    : t("device.lastUsed", { time: relativeTime(d.lastUsed, Date.now(), getLang() === "zh" ? "zh-CN" : "en") });
+
+  return (
+    <>
+      <div className="page-head">
+        <span className={`pill ${session ? (session.state === "live" ? "live" : "connecting") : ""}`}>{status}</span>
+        {renaming ? (
+          <input
+            className="device-rename page-rename"
+            autoFocus
+            defaultValue={title}
+            maxLength={60}
+            aria-label={t("devices.rename")}
+            onFocus={(e) => e.target.select()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                renameDevice(code, e.currentTarget.value);
+                setRenaming(false);
+              } else if (e.key === "Escape") setRenaming(false);
+            }}
+            onBlur={(e) => {
+              renameDevice(code, e.currentTarget.value);
+              setRenaming(false);
+            }}
+          />
+        ) : (
+          <h1 className="page-title inline" title={title}>
+            {title}
+          </h1>
+        )}
+        <span className="page-tools">
+          <button className="icon-btn subtle" title={t("devices.rename")} onClick={() => setRenaming(true)}>
+            <IconPencil size={15} />
+          </button>
+          <button className="icon-btn subtle" title={t("devices.forget")} onClick={remove}>
+            <IconTrash size={15} />
+          </button>
+        </span>
+      </div>
+
+      <section className="card device-card">
+        <div className="device-hero">
+          <span className="device-hero-avatar">{title.slice(0, 1).toUpperCase()}</span>
+          <dl className="device-facts">
+            <div>
+              <dt>{t("connect.code")}</dt>
+              <dd className="mono">{fmtCode(d.code)}</dd>
+            </div>
+            {d.name && d.name !== title && (
+              <div>
+                <dt>{t("device.name")}</dt>
+                <dd>{d.name}</dd>
+              </div>
+            )}
+            {d.os && (
+              <div>
+                <dt>{t("device.os")}</dt>
+                <dd>{d.os}</dd>
+              </div>
+            )}
+          </dl>
+        </div>
+        <div className="device-bar">
+          <div className="device-quality">
+            <span className="host-label">{t("connect.quality")}</span>
+            <div className="segmented presets">
+              {last === null && d.quality && (
+                <button className={selected === null ? "active" : ""} onClick={() => setChoice(null)}>
+                  {t("connect.customQuality")}
+                </button>
+              )}
+              {PRESETS.map((p) => {
+                const active = selected === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    className={active ? "active" : ""}
+                    title={presetDesc(p.id)}
+                    onClick={() => setChoice(p.id)}
+                  >
+                    {presetName(p.id)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <button className="primary-btn device-connect" disabled={busy || (!online && !session)} onClick={connect}>
+            {busy ? <span className="spinner" /> : <IconBolt size={18} />}
+            <span>
+              {busy
+                ? t("connect.busy")
+                : session
+                  ? t("device.switchTo")
+                  : !online
+                    ? t("connect.waitServer")
+                    : t("connect.go")}
+            </span>
+          </button>
+        </div>
+        {error && (
+          <div className="error-box" role="alert">
+            <IconWarn size={15} />
+            <span>
+              {problemText(error)}
+              {PAIRING_PROBLEMS.has(error.kind) && (
+                <button className="text-btn block-btn" onClick={() => store.setHome({ kind: "assist" })}>
+                  {t("device.enterPairing")}
+                </button>
+              )}
+            </span>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
+// ───────────────────────── 设置 ─────────────────────────
+
+function SettingsPage({ tab }: { tab: SettingsTab }) {
+  const t = useT();
+  const app = useStore((s) => s.app);
+  const updates = useStore((s) => !!s.update?.enabled && !!api.updates);
+  const web = api.kind === "web";
+  const tabs: SettingsTab[] = [
+    "general",
+    "network",
+    ...(updates ? ["update" as const] : []),
+    ...(web ? [] : ["keys" as const]),
+  ];
+  const current = tabs.includes(tab) ? tab : "general";
+
+  return (
+    <>
+      <h1 className="page-title">{t("menu.title")}</h1>
+      <div className="tabs" role="tablist">
+        {tabs.map((id) => (
+          <button
+            key={id}
+            role="tab"
+            aria-selected={current === id}
+            className={current === id ? "active" : ""}
+            onClick={() => store.setHome({ kind: "settings", tab: id })}
+          >
+            {t(`settings.tab.${id}` as const)}
+          </button>
+        ))}
+      </div>
+
+      {current === "general" && (
+        <div className="set-list">
+          <SetRow
+            icon={<IconMonitor size={20} />}
+            title={t("menu.name")}
+            hint={web ? t("menu.nameHintWeb") : undefined}
+            control={<span className="set-value">{app?.hostname || t("common.thisComputer")}</span>}
+          />
+          <SetRow icon={<IconGlobe size={20} />} title={t("menu.language")} control={<LangSwitch />} />
+          {app?.configPath && (
+            <SetRow
+              icon={<IconFile size={20} />}
+              title={t("menu.config")}
+              hint={
+                <>
+                  {t("menu.configHint")}
+                  <span className="set-path mono">{breakablePath(app.configPath)}</span>
+                </>
+              }
+              control={<CopyButton text={app.configPath} />}
+            />
+          )}
+          <p className="page-hint muted small">
+            {t(web ? "menu.versionWeb" : "menu.version", { version: app?.version ?? "—" })}
+          </p>
+        </div>
+      )}
+
+      {current === "network" && (
+        <section className="card set-card server-card">
+          <ServerDetails />
+        </section>
+      )}
+
+      {current === "update" && (
+        <section className="card set-card">
+          <UpdateGroup />
+        </section>
+      )}
+
+      {current === "keys" && (
+        <section className="card set-card">
+          <p className="muted small">{t("menu.shortcutsHint")}</p>
+          <div className="am-keys">
+            <Keys keys={["Ctrl", "T"]}>{t("shortcut.newTab")}</Keys>
+            <Keys keys={["Ctrl", "W"]}>{t("shortcut.closeTab")}</Keys>
+            <Keys keys={["Ctrl", "Tab"]}>{t("shortcut.nextTab")}</Keys>
+            <Keys keys={["Ctrl", "1~9"]}>{t("shortcut.nthTab")}</Keys>
+            <Keys keys={["Ctrl", "Shift", "T"]}>{t("shortcut.reopen")}</Keys>
+          </div>
+        </section>
+      )}
+    </>
+  );
+}
+
+/** 设置的一行：左边图标、标题和说明，右边控件 */
+function SetRow({
+  icon,
+  title,
+  hint,
+  control,
+}: {
+  icon: ReactNode;
+  title: string;
+  hint?: ReactNode;
+  control: ReactNode;
+}) {
+  return (
+    <div className="set-row">
+      <span className="set-icon">{icon}</span>
+      <span className="set-text">
+        <span className="set-title">{title}</span>
+        {hint && <span className="set-hint">{hint}</span>}
+      </span>
+      <span className="set-control">{control}</span>
+    </div>
+  );
+}

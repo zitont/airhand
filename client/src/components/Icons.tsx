@@ -65,10 +65,16 @@ export const IconMonitor = (p: P) =>
 export const IconClose = (p: P) => base(p, <path d="M6 6l12 12M18 6L6 18" />);
 /** 放到单独的窗口里（弹出窗口） */
 export const IconPopOut = (p: P) =>
-  base(p, <path d="M13.5 4.5h6v6M19.5 4.5L11 13M17.5 14v4a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18V8A1.5 1.5 0 0 1 6 6.5h4" />);
+  base(
+    p,
+    <path d="M13.5 4.5h6v6M19.5 4.5L11 13M17.5 14v4a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18V8A1.5 1.5 0 0 1 6 6.5h4" />,
+  );
 /** 放回主窗口 */
 export const IconPopIn = (p: P) =>
-  base(p, <path d="M19.5 4.5L12 12M12 7v5h5M17.5 14v4a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18V8A1.5 1.5 0 0 1 6 6.5h4" />);
+  base(
+    p,
+    <path d="M19.5 4.5L12 12M12 7v5h5M17.5 14v4a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18V8A1.5 1.5 0 0 1 6 6.5h4" />,
+  );
 export const IconSliders = (p: P) =>
   base(
     p,
@@ -178,10 +184,8 @@ export const IconInfo = (p: P) =>
       <path d="M12 11v5.5M12 7.5h.01" />
     </>,
   );
-export const IconWarn = (p: P) =>
-  base(p, <path d="M12 3.5l9.5 16.5h-19L12 3.5zM12 10v4.5M12 17.5h.01" />);
-export const IconHistory = (p: P) =>
-  base(p, <path d="M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4v4h4M12 7.5V12l3 2" />);
+export const IconWarn = (p: P) => base(p, <path d="M12 3.5l9.5 16.5h-19L12 3.5zM12 10v4.5M12 17.5h.01" />);
+export const IconHistory = (p: P) => base(p, <path d="M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4v4h4M12 7.5V12l3 2" />);
 export const IconArrowRight = (p: P) => base(p, <path d="M5 12h14M13 6l6 6-6 6" />);
 export const IconPencil = (p: P) => base(p, <path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" />);
 /** 设置（标签栏右侧的主菜单） */
@@ -239,3 +243,56 @@ export const IconWinRestore = () =>
     </>,
   );
 export const IconWinClose = () => win(<path d="M.5.5l9 9M9.5.5l-9 9" />);
+/** 眼睛（显示配对码） */
+export const IconEye = (p: P) =>
+  base(
+    p,
+    <>
+      <path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z" />
+      <circle cx="12" cy="12" r="2.8" />
+    </>,
+  );
+/** 闭着的眼睛（隐藏配对码） */
+export const IconEyeOff = (p: P) =>
+  base(p, <path d="M3 10c2 3 5.2 5 9 5s7-2 9-5M6.5 13.4 5 16M17.5 13.4 19 16M12 15v3" />);
+/** 两台电脑相连（导航：远程协助） */
+export const IconAssist = (p: P) =>
+  base(
+    p,
+    <>
+      <rect x="2.5" y="4" width="9" height="7" rx="1.6" />
+      <rect x="12.5" y="13" width="9" height="7" rx="1.6" />
+      <path d="M7 14v2.5a1.5 1.5 0 0 0 1.5 1.5H10M17 10V7.5A1.5 1.5 0 0 0 15.5 6H14" />
+    </>,
+  );
+/** 分享 */
+export const IconShare = (p: P) =>
+  base(
+    p,
+    <>
+      <circle cx="18" cy="5.5" r="2.5" />
+      <circle cx="6" cy="12" r="2.5" />
+      <circle cx="18" cy="18.5" r="2.5" />
+      <path d="m8.2 10.8 7.6-4.1M8.2 13.2l7.6 4.1" />
+    </>,
+  );
+/** 垃圾桶（移除） */
+export const IconTrash = (p: P) => base(p, <path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5" />);
+/** 地球（语言） */
+export const IconGlobe = (p: P) =>
+  base(
+    p,
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3z" />
+    </>,
+  );
+/** 文件（配置文件） */
+export const IconFile = (p: P) =>
+  base(
+    p,
+    <>
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+      <path d="M14 3v5h5M9 13h6M9 17h4" />
+    </>,
+  );
