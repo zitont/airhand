@@ -91,7 +91,25 @@ jobs:
           if-no-files-found: error
 
       # 下面的检查失败不影响上面的安装包：先拿到能装的包，再看问题
+
+      # 真的装一次：为所有用户、静默安装到 D 盘一个更深的文件夹（Program Files 以外），看安装程序的退出码、
+      # 安装目录的权限（见 windows/hooks.nsh 的 AirhandLockInstDir）和系统服务
+      - name: Install test
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem dist\*-setup.exe | Select-Object -First 1).FullName
+          $dir = 'D:\AirhandTest\Tools\Airhand'
+          New-Item -ItemType Directory 'D:\AirhandTest\Tools' -Force | Out-Null
+          $p = Start-Process $exe -ArgumentList '/S', '/AllUsers', "/D=$dir" -Wait -PassThru
+          "Setup exit code: $($p.ExitCode)"
+          if (Test-Path $dir) { icacls $dir; Get-ChildItem $dir | Format-Table Name, Length }
+          sc.exe query Airhand
+          Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Airhand' -ErrorAction SilentlyContinue |
+            Format-List DisplayName, DisplayVersion, InstallLocation
+          if ($p.ExitCode -ne 0 -or -not (Test-Path "$dir\airhand.exe")) { exit 1 }
+
       - name: Clippy
+        if: ${{ !cancelled() }}
         working-directory: client/src-tauri
         run: cargo clippy --locked --all-targets
 
