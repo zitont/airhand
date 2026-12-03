@@ -390,6 +390,15 @@ fn create_device() -> Result<bool> {
             .flat_map(u16::to_le_bytes)
             .collect();
         SetupDiSetDeviceRegistryPropertyW(*set, &mut data, SPDRP_HARDWAREID, Some(&ids))?;
+        // 一建好就是停用的：之后装上驱动 Windows 也不启动它，不会先冒出一块显示器、屏幕黑一下再停用
+        // （这时还没有驱动，DIF_PROPERTYCHANGE 停用不了它）
+        SetupDiSetDeviceRegistryPropertyW(
+            *set,
+            &mut data,
+            SPDRP_CONFIGFLAGS,
+            Some(&CONFIGFLAG_DISABLED.0.to_le_bytes()),
+        )
+        .context("marking the virtual display device disabled")?;
         SetupDiCallClassInstaller(DIF_REGISTERDEVICE, *set, Some(&data))
             .context("registering the virtual display device")?;
         Ok(true)
@@ -440,13 +449,8 @@ pub fn install(inf: &Path) -> Result<Installed> {
         .create_subkey(DRIVER_KEY)
         .and_then(|(k, _)| k.set_value("VDDPATH", &dir.as_os_str()))
         .context("writing the driver's settings path")?;
+    // 新建的设备一开始就是停用的（见 create_device）；升级时设备本来就停用着，装驱动不会启动它
     let created = create_device()?;
-    if created {
-        // 还没有驱动的时候就停用：装好驱动之后不会先冒出一块显示器
-        if let Err(e) = set_enabled(false) {
-            info!("can't disable the virtual display before installing the driver: {e:#}");
-        }
-    }
     let mut reboot = BOOL::default();
     let r = unsafe {
         UpdateDriverForPlugAndPlayDevicesW(
