@@ -336,8 +336,9 @@ Function AirhandUseSubdir
       ; 已经在名叫 Airhand 的文件夹里也一样：里面别人的文件收紧权限也去不掉
       StrCpy $0 "$INSTDIR\Airhand"
       DetailPrint "$INSTDIR isn't empty, installing in $0"
-      SetOutPath $TEMP
       StrCpy $INSTDIR $0
+      ; 模板接着直接 File 主程序，不再 SetOutPath：输出目录要跟着换（AirhandLockInstDir 之后再看一次它是不是空的）
+      SetOutPath $INSTDIR
     ${EndIf}
   ${EndIf}
   Pop $1
