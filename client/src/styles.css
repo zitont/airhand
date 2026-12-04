@@ -2219,6 +2219,14 @@ kbd {
   gap: 10px;
 }
 
+/* 连接后的工具栏：M1 只有切换 */
+.device-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 0 22px 20px;
+}
+
 /* 设置：分类标签 + 一行一项 */
 .tabs {
   display: flex;

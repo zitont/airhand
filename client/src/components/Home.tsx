@@ -8,7 +8,7 @@ import { Controlled } from "./Controlled";
 import { useHost } from "./ThisDevice";
 import { WINDOW_MODE } from "../lib/session-window";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, type LaunchItem, type SavedDevice } from "../lib/api";
+import { api, type LaunchItem, type QualitySettings, type SavedDevice } from "../lib/api";
 import { addLaunchItem, connectTo, forgetDevice, removeLaunchItem, renameDevice } from "../lib/actions";
 import { bestCodec } from "../lib/codec";
 import { MAX_LAUNCH, deviceTitle, fmtCode, launchTitle, relativeTime, validLaunch } from "../lib/devices";
@@ -28,6 +28,7 @@ import { store, useSession, useStore, type HomePage, type SettingsTab } from "..
 import { breakablePath, CopyButton, Keys, LangSwitch, ServerDetails, UpdateGroup } from "./AppMenu";
 import { AllDevices, ConnectCard, PAIRING_PROBLEMS } from "./ConnectView";
 import {
+  IconArrowRight,
   IconAssist,
   IconBolt,
   IconChevron,
@@ -460,8 +461,52 @@ function DevicePage({ code }: { code: string }) {
             </span>
           </div>
         )}
+        <DeviceToolbar code={code} session={session} windowOpen={windowOpen} settings={settings} />
       </section>
     </>
+  );
+}
+
+// ───────────────────────── 连接后的工具栏 ─────────────────────────
+
+/** 连接后的快捷入口：M1 只有「切到那边去」，跨窗口的动作留给 M3 */
+function DeviceToolbar({
+  code,
+  session,
+  windowOpen,
+  settings,
+}: {
+  code: string;
+  session?: RemoteSession;
+  windowOpen: boolean;
+  settings: QualitySettings;
+}) {
+  const t = useT();
+  const multi = useStore((s) => s.sessions.length >= 2);
+  if (!session && !windowOpen) return null;
+  if (WINDOW_MODE === "home") {
+    return (
+      <div className="device-toolbar">
+        <button className="outline-btn" onClick={() => void connectTo(code, settings)}>
+          <IconArrowRight size={16} />
+          <span>{t("device.toolbar.window")}</span>
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="device-toolbar">
+      <button className="outline-btn" onClick={() => session && store.setView(session.id)}>
+        <IconArrowRight size={16} />
+        <span>{t("device.toolbar.enter")}</span>
+      </button>
+      {multi && (
+        <button className="outline-btn" onClick={() => store.setView("grid")}>
+          <IconGrid size={16} />
+          <span>{t("device.toolbar.grid")}</span>
+        </button>
+      )}
+    </div>
   );
 }
 
