@@ -14,6 +14,7 @@ import { bestCodec } from "../lib/codec";
 import { deviceTitle, fmtCode, relativeTime } from "../lib/devices";
 import { getLang, useT } from "../lib/i18n";
 import { problemText, sessionStateText } from "../lib/messages";
+import type { RemoteSession } from "../lib/session";
 import {
   DEFAULT_PRESET,
   PRESETS,
@@ -35,6 +36,7 @@ import {
   IconGrid,
   IconMonitor,
   IconPencil,
+  IconPhone,
   IconSettings,
   IconTrash,
   IconWarn,
@@ -260,6 +262,32 @@ function AllDevicesPage({ removed }: { removed: SavedDevice | undefined }) {
 
 // ───────────────────────── 一台设备 ─────────────────────────
 
+/**
+ * 详情页的状态：正在控制 > 服务器没连上 > 未连接（工具栏也用这个）。
+ * 客户端没有「对方在不在线」这种常驻信号——只有连上之后才知道（`onHostOnline` 只通知在等的那台），
+ * 所以这里不写「在线 / 离线」，免得把服务器连上了说成对方在线
+ */
+function deviceState(session: RemoteSession | undefined, windowOpen: boolean, serverUp: boolean) {
+  if (session?.state === "live" || windowOpen) return "live" as const;
+  return serverUp ? ("idle" as const) : ("serverDown" as const);
+}
+
+/** 预览区：M1 只有占位图（缩略图是 M3） */
+function DevicePreview({ title, os, state }: { title: string; os: string; state: "live" | "idle" | "serverDown" }) {
+  const t = useT();
+  const mobile = /android|ios|iphone|ipad/i.test(os);
+  return (
+    <div className={`device-preview ${state}`} role="img" aria-label={t("device.preview", { name: title })}>
+      {mobile ? <IconPhone size={40} /> : <IconMonitor size={40} />}
+      <span className="device-preview-name">{title}</span>
+      <span className="device-badge">
+        <span className={`dot ${state === "live" ? "live" : state === "serverDown" ? "closed" : ""}`} />
+        {t(`device.${state}`)}
+      </span>
+    </div>
+  );
+}
+
 function DevicePage({ code }: { code: string }) {
   const t = useT();
   const d = useStore((s) => s.devices.find((x) => x.code === code))!;
@@ -280,6 +308,7 @@ function DevicePage({ code }: { code: string }) {
 
   const title = deviceTitle(d);
   const online = server.state === "connected";
+  const state = deviceState(session, windowOpen, online);
   // openSession 把连接中、连不上的原因放在新建连接标签的输入里（Draft）：是这台的才显示
   const mine = draft?.digits.join("") === code;
   const busy = !!draft?.busy && mine;
@@ -301,16 +330,15 @@ function DevicePage({ code }: { code: string }) {
       : sessionStateText(session)
     : windowOpen
       ? t("devices.open")
-      : t("device.lastUsed", { time: relativeTime(d.lastUsed, Date.now(), getLang() === "zh" ? "zh-CN" : "en") });
+      : t(state === "serverDown" ? "device.serverDown" : "device.idle");
 
   return (
     <>
       <div className="page-head">
-        <span
-          className={`pill ${session ? (session.state === "live" ? "live" : "connecting") : windowOpen ? "live" : ""}`}
-        >
-          {status}
-        </span>
+        {/* 没连上时不显示：状态在预览区的徽标上，「上次连接」在下面的信息区 */}
+        {(session || windowOpen) && (
+          <span className={`pill ${session && session.state !== "live" ? "connecting" : "live"}`}>{status}</span>
+        )}
         {renaming ? (
           <input
             className="device-rename page-rename"
@@ -346,27 +374,32 @@ function DevicePage({ code }: { code: string }) {
       </div>
 
       <section className="card device-card">
-        <div className="device-hero">
-          <span className="device-hero-avatar">{title.slice(0, 1).toUpperCase()}</span>
-          <dl className="device-facts">
+        <DevicePreview title={title} os={d.os} state={state} />
+        <dl className="device-facts">
+          <div>
+            <dt>{t("connect.code")}</dt>
+            <dd className="mono">{fmtCode(d.code)}</dd>
+            <dd>
+              <CopyButton text={d.code} />
+            </dd>
+          </div>
+          {d.os && (
             <div>
-              <dt>{t("connect.code")}</dt>
-              <dd className="mono">{fmtCode(d.code)}</dd>
+              <dt>{t("device.os")}</dt>
+              <dd>{d.os}</dd>
             </div>
-            {d.name && d.name !== title && (
-              <div>
-                <dt>{t("device.name")}</dt>
-                <dd>{d.name}</dd>
-              </div>
-            )}
-            {d.os && (
-              <div>
-                <dt>{t("device.os")}</dt>
-                <dd>{d.os}</dd>
-              </div>
-            )}
-          </dl>
-        </div>
+          )}
+          {d.name && d.name !== title && (
+            <div>
+              <dt>{t("device.name")}</dt>
+              <dd>{d.name}</dd>
+            </div>
+          )}
+          <div>
+            <dt>{t("device.usedAt")}</dt>
+            <dd>{relativeTime(d.lastUsed, Date.now(), getLang() === "zh" ? "zh-CN" : "en") || "–"}</dd>
+          </div>
+        </dl>
         <div className="device-bar">
           <div className="device-quality">
             <span className="host-label">{t("connect.quality")}</span>

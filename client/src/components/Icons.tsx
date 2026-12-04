@@ -296,3 +296,12 @@ export const IconFile = (p: P) =>
       <path d="M14 3v5h5M9 13h6M9 17h4" />
     </>,
   );
+/** 手机（详情页预览区：对方是手机时） */
+export const IconPhone = (p: P) =>
+  base(
+    p,
+    <path d="M7.5 2.5h9a1.5 1.5 0 0 1 1.5 1.5v16a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 20V4a1.5 1.5 0 0 1 1.5-1.5Zm2.7 17h3.6" />,
+  );
+/** 文件夹（快速启动的一格） */
+export const IconFolder = (p: P) =>
+  base(p, <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2.5h7A1.5 1.5 0 0 1 19 10v7.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 3 17.5z" />);

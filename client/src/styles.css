@@ -2017,31 +2017,51 @@ kbd {
 }
 
 /* 一台设备的详情 */
-.device-hero {
-  display: flex;
-  align-items: center;
-  gap: 26px;
-  padding: 34px 30px;
+/* 预览区：M1 只有占位图，M3 换成缩略图 */
+.device-preview {
+  position: relative;
+  /* 整宽 16:9 在笔记本上会把「连接」挤到折叠线以下：按视口高度封顶（仍是 16:9，不裁切缩略图） */
+  width: min(100%, calc(46vh * 16 / 9));
+  margin-inline: auto;
+  aspect-ratio: 16 / 9;
+  display: grid;
+  place-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-3);
   background:
     radial-gradient(circle at 18% 20%, rgba(123, 92, 255, 0.35), transparent 55%),
     radial-gradient(circle at 85% 90%, rgba(18, 211, 238, 0.22), transparent 55%);
-  border-bottom: 1px solid var(--line);
 }
-.device-hero-avatar {
-  flex-shrink: 0;
-  width: 92px;
-  height: 92px;
-  display: grid;
-  place-items: center;
-  border-radius: 24px;
-  font-size: 40px;
-  font-weight: 700;
-  color: #fff;
-  background: var(--brand);
-  box-shadow: 0 16px 36px rgba(76, 125, 255, 0.35);
+.device-preview.live {
+  box-shadow: inset 0 0 0 1px rgba(53, 212, 154, 0.35);
+}
+.device-preview-name {
+  max-width: 80%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.device-badge {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  background: var(--glass-3);
+  border: 1px solid var(--edge);
 }
 .device-facts {
   margin: 0;
+  padding: 18px 22px 4px;
   display: grid;
   gap: 10px;
   min-width: 0;
@@ -2200,10 +2220,8 @@ kbd {
   .home-page {
     padding: 22px 18px 30px;
   }
-  .device-hero {
-    flex-direction: column;
-    align-items: flex-start;
-    padding: 24px 20px;
+  .device-facts {
+    padding: 16px 18px 4px;
   }
   .device-bar {
     flex-direction: column;
