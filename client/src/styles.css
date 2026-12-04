@@ -2110,6 +2110,115 @@ kbd {
   margin: 0 22px 20px;
 }
 
+/* 快速启动 */
+.device-launch {
+  display: grid;
+  gap: 10px;
+  padding: 14px 22px 20px;
+  border-top: 1px solid var(--line);
+}
+.launch-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.launch-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px;
+  border: 1px dashed var(--edge);
+  border-radius: 12px;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+.launch-empty:hover {
+  color: var(--text-2);
+  border-color: var(--edge-2);
+}
+.launch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 10px;
+}
+.launch-item {
+  position: relative;
+  display: grid;
+  place-items: center;
+  gap: 6px;
+  padding: 12px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--well);
+  color: var(--text-2);
+}
+.launch-item.add {
+  border-style: dashed;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+.launch-item.add:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+/* 就地展开的添加表单：占满一行 */
+.launch-item.open {
+  grid-column: 1 / -1;
+  place-items: stretch;
+  gap: 8px;
+  padding: 12px;
+}
+.launch-main {
+  display: grid;
+  place-items: center;
+  gap: 6px;
+  width: 100%;
+  color: inherit;
+  font: inherit;
+}
+.launch-icon {
+  display: grid;
+  place-items: center;
+}
+.launch-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+.launch-del {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: none;
+  padding: 3px;
+  border-radius: 6px;
+  color: var(--text-3);
+}
+.launch-del:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.launch-item:hover .launch-del,
+.launch-item:focus-within .launch-del {
+  display: block;
+}
+.launch-input {
+  width: 100%;
+}
+.launch-err {
+  font-size: 12px;
+  color: var(--bad);
+}
+.launch-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+}
+
 /* 设置：分类标签 + 一行一项 */
 .tabs {
   display: flex;

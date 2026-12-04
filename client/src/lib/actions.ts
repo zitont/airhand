@@ -1,5 +1,5 @@
 // 跨组件的操作：连接、我的设备、重新打开关闭的会话、关闭控制台（先确认）、全屏。
-import { api, toProblem, type QualitySettings, type SavedDevice } from "./api";
+import { api, toProblem, type LaunchItem, type QualitySettings, type SavedDevice } from "./api";
 import * as devices from "./devices";
 import { OS } from "./platform";
 import { RemoteSession } from "./session";
@@ -159,6 +159,12 @@ export const renameDevice = (code: string, name: string) =>
   setDevices(devices.renameDevice(store.get().devices, code, name));
 export const forgetDevice = (code: string) => setDevices(devices.forgetDevice(store.get().devices, code));
 export const restoreDevice = (d: SavedDevice) => setDevices(devices.restoreDevice(store.get().devices, d));
+
+/** 快速启动：加一格 / 删一格。只存本机，连上之后才发出去（M2） */
+export const addLaunchItem = (code: string, item: LaunchItem) =>
+  setDevices(devices.addLaunch(store.get().devices, code, item));
+export const removeLaunchItem = (code: string, value: string) =>
+  setDevices(devices.removeLaunch(store.get().devices, code, value));
 
 /** 等正在保存的存完（关闭控制台之前） */
 const devicesSaved = () => Promise.race([saving, new Promise((r) => setTimeout(r, 1500))]);

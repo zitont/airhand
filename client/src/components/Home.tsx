@@ -8,10 +8,10 @@ import { Controlled } from "./Controlled";
 import { useHost } from "./ThisDevice";
 import { WINDOW_MODE } from "../lib/session-window";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, type SavedDevice } from "../lib/api";
-import { connectTo, forgetDevice, renameDevice } from "../lib/actions";
+import { api, type LaunchItem, type SavedDevice } from "../lib/api";
+import { addLaunchItem, connectTo, forgetDevice, removeLaunchItem, renameDevice } from "../lib/actions";
 import { bestCodec } from "../lib/codec";
-import { deviceTitle, fmtCode, relativeTime } from "../lib/devices";
+import { MAX_LAUNCH, deviceTitle, fmtCode, launchTitle, relativeTime, validLaunch } from "../lib/devices";
 import { getLang, useT } from "../lib/i18n";
 import { problemText, sessionStateText } from "../lib/messages";
 import type { RemoteSession } from "../lib/session";
@@ -31,12 +31,15 @@ import {
   IconAssist,
   IconBolt,
   IconChevron,
+  IconClose,
   IconFile,
+  IconFolder,
   IconGlobe,
   IconGrid,
   IconMonitor,
   IconPencil,
   IconPhone,
+  IconPlus,
   IconSettings,
   IconTrash,
   IconWarn,
@@ -443,6 +446,7 @@ function DevicePage({ code }: { code: string }) {
             </span>
           </button>
         </div>
+        <QuickLaunch d={d} />
         {error && (
           <div className="error-box" role="alert">
             <IconWarn size={15} />
@@ -458,6 +462,113 @@ function DevicePage({ code }: { code: string }) {
         )}
       </section>
     </>
+  );
+}
+
+// ───────────────────────── 快速启动 ─────────────────────────
+
+const launchIcon = (kind: LaunchItem["kind"]) =>
+  kind === "url" ? <IconGlobe size={18} /> : kind === "folder" ? <IconFolder size={18} /> : <IconFile size={18} />;
+
+/** 快速启动：几格「打开」的目标 + 末尾的添加格。M1 只存不发：点格子只是收起添加表单，发命令是 M2 */
+function QuickLaunch({ d }: { d: SavedDevice }) {
+  const t = useT();
+  const [adding, setAdding] = useState(false);
+  const items = d.launch ?? [];
+  const full = items.length >= MAX_LAUNCH;
+  return (
+    <div className="device-launch">
+      <div className="launch-head">
+        <strong>{t("device.quickLaunch")}</strong>
+        <span className="muted small">{t("device.quickLaunchHint")}</span>
+      </div>
+      {items.length === 0 && !adding ? (
+        <button className="launch-empty" onClick={() => setAdding(true)}>
+          <IconPlus size={16} />
+          <span>{t("device.quickLaunchEmpty")}</span>
+        </button>
+      ) : (
+        <div className="launch-grid">
+          {items.map((x) => (
+            <div className="launch-item" key={`${x.kind}-${x.value}`}>
+              <button
+                className="launch-main"
+                title={x.value}
+                onClick={() => setAdding(false)}
+                onKeyDown={(e) => {
+                  if (e.key === "Delete") removeLaunchItem(d.code, x.value);
+                }}
+              >
+                <span className="launch-icon">{launchIcon(x.kind)}</span>
+                <span className="launch-name">{x.title || launchTitle(x.kind, x.value)}</span>
+              </button>
+              <button
+                className="launch-del"
+                title={t("device.remove")}
+                aria-label={t("device.remove")}
+                onClick={() => removeLaunchItem(d.code, x.value)}
+              >
+                <IconClose size={12} />
+              </button>
+            </div>
+          ))}
+          {adding ? (
+            <AddLaunch code={d.code} os={d.os} onDone={() => setAdding(false)} />
+          ) : (
+            <button className="launch-item add" disabled={full} onClick={() => setAdding(true)}>
+              <IconPlus size={18} />
+              <span>{t("device.add")}</span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 添加一格：就地展开在「添加」格的位置 */
+function AddLaunch({ code, os, onDone }: { code: string; os: string; onDone: () => void }) {
+  const t = useT();
+  const [kind, setKind] = useState<LaunchItem["kind"]>("url");
+  const [value, setValue] = useState("");
+  const bad = value.trim() !== "" && !validLaunch(kind, value);
+  const submit = () => {
+    if (!validLaunch(kind, value)) return;
+    addLaunchItem(code, { kind, value: value.trim(), title: "" });
+    setValue("");
+    onDone();
+  };
+  return (
+    <div className="launch-item open">
+      <div className="segmented">
+        {(["url", "folder", "app"] as const).map((k) => (
+          <button key={k} className={kind === k ? "active" : ""} onClick={() => setKind(k)}>
+            {t(`device.add.${k}`)}
+          </button>
+        ))}
+      </div>
+      <input
+        autoFocus
+        className="launch-input"
+        value={value}
+        placeholder={kind === "url" ? "https://…" : /windows/i.test(os) ? "C:\\…" : "/…"}
+        aria-label={t(`device.add.${kind}`)}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") submit();
+          else if (e.key === "Escape") onDone();
+        }}
+      />
+      {bad && <span className="launch-err">{t(kind === "url" ? "device.invalidUrl" : "device.invalidPath")}</span>}
+      <div className="launch-actions">
+        <button className="text-btn" onClick={onDone}>
+          {t("confirm.cancel")}
+        </button>
+        <button className="primary-btn small" disabled={bad || !value.trim()} onClick={submit}>
+          {t("device.add")}
+        </button>
+      </div>
+    </div>
   );
 }
 
