@@ -31,7 +31,6 @@ export function ConnectCard() {
   const t = useT();
   const draft = useStore((s) => s.draft);
   const server = useStore((s) => s.server);
-  const serverProblem = useStore((s) => s.serverProblem);
   const decoders = useStore((s) => s.decoders);
   const devices = useStore((s) => s.devices);
   const home = useStore((s) => s.home);
@@ -46,11 +45,12 @@ export function ConnectCard() {
   const error = draft?.error ?? null;
 
   // 打开这一页时光标放在控制码里；连接失败后也是（要配对码时留在配对码里）
+  // preventScroll：页面比窗口高时不要为了把输入框滚进视口而把标题顶出去
   useEffect(() => {
-    codeInput.current?.focus();
+    codeInput.current?.focus({ preventScroll: true });
   }, [home]);
   useEffect(() => {
-    if (!busy && error && !PAIRING_PROBLEMS.has(error.kind)) codeInput.current?.focus();
+    if (!busy && error && !PAIRING_PROBLEMS.has(error.kind)) codeInput.current?.focus({ preventScroll: true });
   }, [busy, error]);
 
   if (!draft) return null;
@@ -159,18 +159,6 @@ export function ConnectCard() {
           <div className="error-box left" role="alert">
             <IconWarn size={15} />
             <span>{problemText(error)}</span>
-          </div>
-        )}
-        {/* 连不上服务器：说明为什么连接按钮不能点（会自动重试，重试期间也留着） */}
-        {!online && serverProblem && (
-          <div className="error-box soft" role="status">
-            <span className={`dot ${server.state === "connecting" ? "connecting" : "closed"}`} />
-            <span>
-              {problemText(serverProblem)}
-              <span className="muted small block">
-                {t(server.state === "connecting" ? "server.retrying" : "server.retryLater")}
-              </span>
-            </span>
           </div>
         )}
       </div>

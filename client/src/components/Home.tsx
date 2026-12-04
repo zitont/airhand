@@ -213,9 +213,24 @@ function NavItem({
 
 function AssistPage() {
   const t = useT();
+  const server = useStore((s) => s.server);
+  const serverProblem = useStore((s) => s.serverProblem);
+  const online = server.state === "connected";
   return (
     <>
       <h1 className="page-title">{t("nav.assist")}</h1>
+      {/* 连不上服务器：整页只说这一次（两张卡里各自的那条删掉了）。会自动重试，重试期间也留着 */}
+      {!online && serverProblem && (
+        <div className="error-box soft left" role="status">
+          <span className={`dot ${server.state === "connecting" ? "connecting" : "closed"}`} />
+          <span>
+            {problemText(serverProblem)}
+            <span className="muted small block">
+              {t(server.state === "connecting" ? "server.retrying" : "server.retryLater")}
+            </span>
+          </span>
+        </div>
+      )}
       {api.host && <ThisDevice />}
       <ConnectCard />
     </>

@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 import { api, type HostAction, type HostView } from "../lib/api";
 import { fmtCode } from "../lib/devices";
 import { useT } from "../lib/i18n";
-import { problemText } from "../lib/messages";
 import { useStore } from "../lib/store";
 import { IconCheck, IconCopy, IconEye, IconEyeOff, IconInfo, IconShare, IconShield, IconWarn } from "./Icons";
 
@@ -148,16 +147,6 @@ export function ThisDevice() {
               </div>
               <ShareButton text={shareText} />
             </div>
-
-            {!online && host.server.state === "disconnected" && (
-              <div className="error-box soft left" role="status">
-                <span className="dot closed" />
-                <span>
-                  {problemText(host.server.reason)}
-                  <span className="muted small block">{t("server.retryLater")}</span>
-                </span>
-              </div>
-            )}
 
             {n > 0 ? (
               <div className="host-controlled" role="status">
