@@ -63,6 +63,9 @@ pub struct Device {
     /// 对方的端到端加密公钥（64 位十六进制）
     #[serde(default)]
     pub host_key: Option<String>,
+    /// 快速启动：在对方机器上「打开」的条目（最多 [`MAX_LAUNCH`] 条，校验见 [`valid_target`]）
+    #[serde(default)]
+    pub launch: Vec<LaunchItem>,
     /// 最后一次连接的时间（Unix 毫秒）
     #[serde(default)]
     pub last_used: i64,
@@ -74,6 +77,51 @@ pub struct Device {
     pub mouse: Option<String>,
     #[serde(default)]
     pub swap_ctrl_command: bool,
+}
+
+/// 快速启动最多几条
+pub const MAX_LAUNCH: usize = 12;
+/// 网址的长度上限（字符）
+const MAX_URL: usize = 2048;
+/// 路径的长度上限（字符）
+const MAX_PATH: usize = 1024;
+
+/// 一格快速启动。`kind` 只影响图标和名字推导，动作都是「打开」
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchItem {
+    /// "url" | "folder" | "app"
+    pub kind: String,
+    /// 网址，或者对方机器上的绝对路径
+    pub value: String,
+    /// 显示名（空时界面自己推）
+    #[serde(default)]
+    pub title: String,
+}
+
+/// 目标像不像话：http/https 的网址，或者绝对路径（Windows 盘符、UNC、POSIX）。
+/// 控制端存下来之前查一次，被控端打开之前再查一次（M2），两边规则必须一致
+pub fn valid_target(value: &str) -> bool {
+    let v = value.trim();
+    if v.is_empty() || v.contains(['\r', '\n']) {
+        return false;
+    }
+    let n = v.chars().count();
+    let lower = v.to_ascii_lowercase();
+    if let Some(rest) = lower
+        .strip_prefix("http://")
+        .or_else(|| lower.strip_prefix("https://"))
+    {
+        return n <= MAX_URL && !rest.chars().any(char::is_whitespace);
+    }
+    if n > MAX_PATH {
+        return false;
+    }
+    let bytes = v.as_bytes();
+    let drive = bytes.first().is_some_and(u8::is_ascii_alphabetic)
+        && bytes.get(1) == Some(&b':')
+        && matches!(bytes.get(2), Some(&b'\\') | Some(&b'/'));
+    drive || v.starts_with("\\\\") || v.starts_with('/')
 }
 
 /// 认识的鼠标模式（自动是默认，不记）
@@ -107,6 +155,17 @@ pub fn normalize(mut list: Vec<Device>) -> Vec<Device> {
         d.alias = d.alias.as_deref().map(clip).filter(|a| !a.is_empty());
         d.host_key = d.host_key.as_deref().and_then(host_key);
         d.mouse = d.mouse.as_deref().and_then(mouse_mode).map(Into::into);
+        for l in &mut d.launch {
+            l.kind = l.kind.trim().to_ascii_lowercase();
+            l.value = l.value.trim().to_string();
+            l.title = clip(&l.title);
+        }
+        d.launch
+            .retain(|l| matches!(l.kind.as_str(), "url" | "folder" | "app") && valid_target(&l.value));
+        let mut launch_seen = std::collections::HashSet::new();
+        d.launch
+            .retain(|l| launch_seen.insert((l.kind.clone(), l.value.clone())));
+        d.launch.truncate(MAX_LAUNCH);
     }
     list
 }
@@ -178,7 +237,32 @@ fn from_table(t: &Table) -> Option<Device> {
             .map(Into::into),
         swap_ctrl_command: t.get("swap_ctrl_command").and_then(Item::as_bool) == Some(true),
         host_key: t.get("host_key").and_then(Item::as_str).and_then(host_key),
+        launch: t
+            .get("launch")
+            .and_then(Item::as_array)
+            .map(|a| a.iter().filter_map(launch_item).collect())
+            .unwrap_or_default(),
     })
+}
+
+/// 一行一格的 `launch = [{…}]`；不像样的整格丢掉
+fn launch_item(v: &Value) -> Option<LaunchItem> {
+    let it = v.as_inline_table()?;
+    let kind = it
+        .get("kind")
+        .and_then(Value::as_str)?
+        .trim()
+        .to_ascii_lowercase();
+    let value = it.get("value").and_then(Value::as_str)?.trim().to_string();
+    let title = it
+        .get("title")
+        .and_then(Value::as_str)
+        .map(clip)
+        .unwrap_or_default();
+    if !matches!(kind.as_str(), "url" | "folder" | "app") || !valid_target(&value) {
+        return None;
+    }
+    Some(LaunchItem { kind, value, title })
 }
 
 fn quality_from(item: &Item) -> Option<QualitySettings> {
@@ -279,6 +363,17 @@ pub fn to_table(d: &Device) -> Option<Table> {
     if let Some(k) = d.host_key.as_deref().and_then(host_key) {
         t["host_key"] = toml_edit::value(k);
     }
+    if !d.launch.is_empty() {
+        let mut arr = toml_edit::Array::new();
+        for l in &d.launch {
+            let mut it = InlineTable::new();
+            it.insert("kind", l.kind.clone().into());
+            it.insert("value", l.value.clone().into());
+            it.insert("title", clip(&l.title).into());
+            arr.push(toml_edit::Value::InlineTable(it));
+        }
+        t["launch"] = toml_edit::value(arr);
+    }
     Some(t)
 }
 
@@ -369,6 +464,7 @@ mod tests {
             mouse: Some("game".into()),
             swap_ctrl_command: true,
             host_key: Some("ab".repeat(32)),
+            launch: vec![],
         }
     }
 
@@ -485,5 +581,109 @@ name = "no code"
             ..device("482913", 1)
         };
         assert_eq!(open(broken), None);
+    }
+
+    #[test]
+    fn launch_roundtrip() {
+        let mut d = device("482913", 1_762_597_230_000);
+        d.launch = vec![
+            LaunchItem {
+                kind: "url".into(),
+                value: "https://example.com".into(),
+                title: "示例".into(),
+            },
+            LaunchItem {
+                kind: "app".into(),
+                value: "C:\\Windows\\notepad.exe".into(),
+                title: String::new(),
+            },
+        ];
+        let t = to_table(&d).unwrap();
+        assert!(t.to_string().contains("kind = \"url\""));
+        assert_eq!(from_table(&t), Some(d.clone()));
+        // 一条都没有就不写这个键
+        let bare = Device {
+            launch: vec![],
+            ..d.clone()
+        };
+        assert!(!to_table(&bare).unwrap().to_string().contains("launch"));
+        // 旧文件没有这个键：读出来是空
+        let doc: toml_edit::DocumentMut = "[[device]]\ncode = \"482913\"\nname = \"PC\"\n"
+            .parse()
+            .unwrap();
+        let old = doc["device"]
+            .as_array_of_tables()
+            .unwrap()
+            .iter()
+            .next()
+            .unwrap();
+        assert_eq!(from_table(old).unwrap().launch, vec![]);
+    }
+
+    #[test]
+    fn normalize_drops_bad_launch_items() {
+        let long = format!("C:\\{}", "a".repeat(1100));
+        let item = |kind: &str, value: String, title: &str| LaunchItem {
+            kind: kind.into(),
+            value,
+            title: title.into(),
+        };
+        let mut d = device("482913", 1);
+        d.launch = vec![
+            // kind 两边有空格、还大写：整理成 "app"（和鼠标模式一样先 trim）
+            item(" APP ", "C:\\Tools\\a.exe".into(), &"x".repeat(300)),
+            // 不认识的 kind：整条丢掉
+            item("path", "C:\\Windows".into(), ""),
+            // 不像样的目标：整条丢掉
+            item("url", "example.com".into(), ""),
+            item("app", long.clone(), ""),
+        ];
+        d.launch
+            .extend((0..14).map(|i| item("url", format!("https://a{i}.test"), "")));
+        // 和上面第一条网址一样：只留一条
+        d.launch.push(item("url", "https://a0.test".into(), ""));
+        let out = normalize(vec![d]);
+        let kept = &out[0].launch;
+        assert_eq!(kept.len(), MAX_LAUNCH, "只留前 12 条");
+        assert!(
+            kept.iter()
+                .all(|l| matches!(l.kind.as_str(), "url" | "folder" | "app") && valid_target(&l.value))
+        );
+        assert_eq!(kept[0].kind, "app", "kind 去掉空格、变成小写");
+        assert_eq!(kept[0].title.chars().count(), 200, "名字截到 200 字符");
+        assert_eq!(
+            kept.iter().filter(|l| l.value == "https://a0.test").count(),
+            1,
+            "同样的目标只留一条"
+        );
+        assert_eq!(
+            kept.iter().filter(|l| l.value == "https://a13.test").count(),
+            0,
+            "第 13 条起被截掉"
+        );
+        assert!(
+            !kept
+                .iter()
+                .any(|l| l.value == "C:\\Windows" || l.value == "example.com" || l.value == long),
+            "不认识的 kind、不像样的目标都丢掉"
+        );
+    }
+
+    #[test]
+    fn valid_target_rules() {
+        assert!(valid_target("https://example.com/a?b=1"));
+        assert!(valid_target("http://example.com"));
+        assert!(valid_target("C:\\Windows"));
+        assert!(valid_target("C:/Users"));
+        assert!(valid_target("\\\\nas\\share\\tool.exe"));
+        assert!(valid_target("/Applications/Notes.app"));
+        assert!(!valid_target(""));
+        assert!(!valid_target("example.com"));
+        assert!(!valid_target("ftp://example.com"));
+        assert!(!valid_target("https://a b.com"));
+        assert!(!valid_target("notes"));
+        assert!(!valid_target("C:\na"));
+        assert!(!valid_target(&format!("https://{}", "a".repeat(2100))));
+        assert!(!valid_target(&format!("C:\\{}", "a".repeat(1100))));
     }
 }
