@@ -1,9 +1,13 @@
 // "我的设备"的列表操作（纯函数）。保存在 config.toml 的 [[device]] 里（见 Rust 端 devices.rs），
 // 每次变化都把整个列表交给 api.saveDevices（见 actions.ts）。
-import type { MouseMode, QualitySettings, ResumeToken, SavedDevice } from "./api";
+import type { LaunchItem, MouseMode, QualitySettings, ResumeToken, SavedDevice } from "./api";
 
 /** 最多保存多少台（与 Rust 端 devices::MAX 相同） */
 export const MAX_DEVICES = 50;
+/** 快速启动最多几条（与 Rust 端 devices::MAX_LAUNCH 相同） */
+export const MAX_LAUNCH = 12;
+const MAX_URL = 2048;
+const MAX_PATH = 1024;
 
 /** 控制码显示成 "123 456" */
 export const fmtCode = (code: string) => (code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code);
@@ -50,7 +54,7 @@ export function remember(
 export function patchDevice(
   list: SavedDevice[],
   code: string,
-  patch: Partial<Pick<SavedDevice, "alias" | "quality" | "mouse" | "swapCtrlCommand">>,
+  patch: Partial<Pick<SavedDevice, "alias" | "quality" | "mouse" | "swapCtrlCommand" | "launch">>,
 ) {
   if (!list.some((d) => d.code === code)) return list;
   return list.map((d) => (d.code === code ? { ...d, ...patch } : d));
@@ -92,4 +96,49 @@ export function relativeTime(ms: number, now: number, locale: string): string {
   if (s < 86400) return rtf.format(-Math.floor(s / 3600), "hour");
   if (s < 86400 * 30) return rtf.format(-Math.floor(s / 86400), "day");
   return new Date(ms).toLocaleDateString(locale);
+}
+
+// ───────────────────────────── 快速启动 ─────────────────────────────
+
+/** 目标合不合规则：和被控端执行前的校验同一套（spec 5.1） */
+export function validLaunch(kind: LaunchItem["kind"], value: string): boolean {
+  const v = value.trim();
+  if (!v || /[\r\n]/.test(v)) return false;
+  if (kind === "url") return v.length <= MAX_URL && /^https?:\/\/\S+$/i.test(v);
+  if (v.length > MAX_PATH) return false;
+  return /^([a-zA-Z]:[\\/]|\\\\|\/)/.test(v);
+}
+
+/** 没填名字时从目标推一个：网址取主机名，路径取最后一段（去掉 .lnk / .app / .exe） */
+export function launchTitle(kind: LaunchItem["kind"], value: string): string {
+  const v = value.trim();
+  if (kind === "url") {
+    try {
+      return new URL(v).hostname;
+    } catch {
+      return v;
+    }
+  }
+  const last = v.split(/[\\/]/).filter(Boolean).pop() ?? v;
+  return last.replace(/\.(lnk|app|exe)$/i, "");
+}
+
+/** 加一格：满了、不合规、或者已经有同样的目标，就不变 */
+export function addLaunch(list: SavedDevice[], code: string, item: LaunchItem): SavedDevice[] {
+  const d = list.find((x) => x.code === code);
+  if (!d) return list;
+  const value = item.value.trim();
+  if (!validLaunch(item.kind, value)) return list;
+  const cur = d.launch ?? [];
+  if (cur.length >= MAX_LAUNCH || cur.some((x) => x.kind === item.kind && x.value === value)) return list;
+  return patchDevice(list, code, { launch: [...cur, { ...item, value }] });
+}
+
+/** 删一格（按 value 找） */
+export function removeLaunch(list: SavedDevice[], code: string, value: string): SavedDevice[] {
+  const d = list.find((x) => x.code === code);
+  if (!d) return list;
+  const cur = d.launch ?? [];
+  const left = cur.filter((x) => x.value !== value);
+  return left.length === cur.length ? list : patchDevice(list, code, { launch: left });
 }

@@ -218,6 +218,13 @@ export interface Updates {
   setAutoCheck(on: boolean): Promise<void>;
 }
 
+/** 快速启动的一格：在对方机器上「打开」这一个目标（不带参数，见 spec 5.1） */
+export interface LaunchItem {
+  kind: "url" | "folder" | "app";
+  value: string;
+  title: string;
+}
+
 /** "我的设备"里的一台：连接过的电脑（与 Rust 端 devices::Device 对应，保存在 config.toml 的 [[device]] 里） */
 export interface SavedDevice {
   /** 6 位控制码 */
@@ -239,6 +246,8 @@ export interface SavedDevice {
   swapCtrlCommand?: boolean;
   /** 对方的端到端加密公钥（64 位十六进制，第一次连上时记下）：之后只认它 */
   hostKey: string | null;
+  /** 快速启动：连上这台电脑后要打开的目标，最多 12 条 */
+  launch?: LaunchItem[];
 }
 
 /**

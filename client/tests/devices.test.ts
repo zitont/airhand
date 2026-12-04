@@ -4,14 +4,19 @@ import { test } from "node:test";
 import type { SavedDevice } from "../src/lib/api.ts";
 import {
   MAX_DEVICES,
+  MAX_LAUNCH,
+  addLaunch,
   deviceTitle,
   forgetDevice,
+  launchTitle,
   matchDevice,
   patchDevice,
   relativeTime,
   remember,
+  removeLaunch,
   renameDevice,
   restoreDevice,
+  validLaunch,
 } from "../src/lib/devices.ts";
 
 const q = { fps: 30, bitrateKbps: 4000, maxShort: 1080, adaptive: true, codec: "h264" as const };
@@ -112,4 +117,46 @@ test("多久以前", () => {
   assert.equal(relativeTime(now - 26 * 3600_000, now, "en"), "yesterday");
   assert.equal(relativeTime(now - 3 * 86400_000, now, "zh-CN"), "3天前");
   assert.equal(relativeTime(0, now, "en"), "");
+});
+
+test("快速启动：校验与名字推导", () => {
+  assert.equal(validLaunch("url", "https://example.com/a?b=1"), true);
+  assert.equal(validLaunch("url", "http://example.com"), true);
+  assert.equal(validLaunch("url", "example.com"), false, "少了协议");
+  assert.equal(validLaunch("url", "ftp://example.com"), false, "只认 http/https");
+  assert.equal(validLaunch("url", "https://a b.com"), false, "带空格");
+  assert.equal(validLaunch("folder", "C:\\Windows"), true);
+  assert.equal(validLaunch("folder", "C:/Users"), true);
+  assert.equal(validLaunch("app", "\\\\nas\\share\\tool.exe"), true);
+  assert.equal(validLaunch("app", "/Applications/Notes.app"), true);
+  assert.equal(validLaunch("app", "notes"), false, "相对路径");
+  assert.equal(validLaunch("app", "C:\na"), false, "带换行");
+  assert.equal(validLaunch("url", "https://" + "a".repeat(2100)), false, "超过 2048");
+  assert.equal(validLaunch("app", "C:\\" + "a".repeat(1100)), false, "超过 1024");
+
+  assert.equal(launchTitle("url", "https://www.example.com/x/y"), "www.example.com");
+  assert.equal(launchTitle("app", "C:\\Programs\\记事本.lnk"), "记事本");
+  assert.equal(launchTitle("folder", "C:\\Windows\\"), "Windows");
+});
+
+test("快速启动：最多 12 条、不重复、删掉按 value 找", () => {
+  const [d] = remember([], seen("482913"), 1);
+  let list: SavedDevice[] = [d];
+  for (let i = 0; i < MAX_LAUNCH; i++) {
+    list = addLaunch(list, "482913", { kind: "url", value: `https://a${i}.test`, title: "" });
+  }
+  assert.equal(list[0].launch?.length, MAX_LAUNCH);
+  list = addLaunch(list, "482913", { kind: "url", value: "https://over.test", title: "" });
+  assert.equal(list[0].launch?.length, MAX_LAUNCH, "满了不再加");
+  list = addLaunch(list, "482913", { kind: "url", value: "https://a3.test", title: "" });
+  assert.equal(list[0].launch?.length, MAX_LAUNCH, "重复的不再加");
+  list = addLaunch(list, "482913", { kind: "app", value: "not-a-path", title: "" });
+  assert.equal(list[0].launch?.length, MAX_LAUNCH, "不合规的不要");
+  assert.equal(addLaunch(list, "111111", { kind: "url", value: "https://x.test", title: "" }), list, "没有这台电脑");
+  list = removeLaunch(list, "482913", "https://a3.test");
+  assert.equal(list[0].launch?.length, MAX_LAUNCH - 1);
+  assert.equal(
+    list[0].launch?.some((x) => x.value === "https://a3.test"),
+    false,
+  );
 });
