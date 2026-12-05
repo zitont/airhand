@@ -4,8 +4,8 @@
 //
 // 输入的内容放在 store 里（Draft），切到别的标签再回来时还在。
 import { useEffect, useRef, useState } from "react";
-import type { SavedDevice } from "../lib/api";
-import { connectTo, fmtCode, forgetDevice, renameDevice, resetDraft, restoreDevice } from "../lib/actions";
+import { api, type LanDevice, type SavedDevice } from "../lib/api";
+import { connectLan, connectTo, fmtCode, forgetDevice, renameDevice, resetDraft, restoreDevice } from "../lib/actions";
 import { WINDOW_MODE } from "../lib/session-window";
 import { deviceTitle, matchDevice, relativeTime } from "../lib/devices";
 import { getLang, useT } from "../lib/i18n";
@@ -41,6 +41,27 @@ export function ConnectCard() {
     if (!draft) store.newTab();
   }, [draft]);
 
+  const [found, setFound] = useState<LanDevice[]>([]);
+  // 局域网自动发现：每 2 秒刷新一次（网页版没有 lanDevices，不显示）
+  useEffect(() => {
+    const list = api.lanDevices;
+    if (!list) return;
+    let alive = true;
+    const refresh = () => {
+      void list()
+        .then((devices) => {
+          if (alive) setFound(devices);
+        })
+        .catch(() => {});
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 2000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
   const busy = draft?.busy ?? false;
   const error = draft?.error ?? null;
 
@@ -54,14 +75,16 @@ export function ConnectCard() {
   }, [busy, error]);
 
   if (!draft) return null;
-  const { digits, preset, pairing } = draft;
+  const { digits, preset, pairing, lanAddr } = draft;
   // 还不知道对方支持什么：先按本机能解码的选，连上后会按双方都支持的重新选（见 RemoteSession.fitCodec）
   const codec = bestCodec(decoders);
   const code = digits.join("");
-  const ready = /^\d{6}$/.test(code) && code[0] !== "0";
+  const lan = lanAddr.trim();
+  const ready = lan.length > 0 || (/^\d{6}$/.test(code) && code[0] !== "0");
   const online = server.state === "connected";
+  const canConnect = ready && !busy && (lan.length > 0 || online);
   // 输入的是我的设备里的：告诉用户是哪台
-  const known = ready ? devices.find((d) => d.code === code) : undefined;
+  const known = !lan && ready ? devices.find((d) => d.code === code) : undefined;
 
   // 对方要配对码（或者已经粘贴 / 输入了配对码）：显示配对码一栏
   const pairingProblem = error && PAIRING_PROBLEMS.has(error.kind);
@@ -78,7 +101,13 @@ export function ConnectCard() {
   };
 
   const connect = () => {
-    if (!ready || busy || !online) return;
+    if (!canConnect) return;
+    if (lan) {
+      void connectLan(lan, presetSettings(preset, codec), pairingReady ? pairing : null).then((ok) => {
+        if (ok && WINDOW_MODE === "home") resetDraft();
+      });
+      return;
+    }
     void connectTo(code, presetSettings(preset, codec), pairingReady ? pairing : null).then((ok) => {
       // 开了远程画面的窗口：这里清空，下次输别的
       if (ok && WINDOW_MODE === "home") resetDraft();
@@ -111,6 +140,19 @@ export function ConnectCard() {
               disabled={busy}
               onChange={(e) => setCode(e.target.value)}
               onPaste={(e) => (e.preventDefault(), setCode(e.clipboardData.getData("text")))}
+              onKeyDown={(e) => e.key === "Enter" && connect()}
+            />
+          </label>
+          <label className="connect-field lan">
+            <span className="field-label">{t("connect.lanAddr")}</span>
+            <input
+              className="line-input"
+              value={lanAddr}
+              autoComplete="off"
+              placeholder={t("connect.lanAddrPlaceholder")}
+              disabled={busy}
+              title={t("connect.lanHint")}
+              onChange={(e) => store.patchDraft({ lanAddr: e.target.value })}
               onKeyDown={(e) => e.key === "Enter" && connect()}
             />
           </label>
@@ -148,12 +190,33 @@ export function ConnectCard() {
               ))}
             </select>
           </label>
-          <button className="primary-btn connect-go" disabled={!ready || busy || !online} onClick={connect}>
+          <button className="primary-btn connect-go" disabled={!canConnect} onClick={connect}>
             {busy ? <span className="spinner" /> : <IconBolt size={16} />}
-            <span>{busy ? t("connect.busy") : !online ? t("connect.waitServer") : t("connect.go")}</span>
+            <span>{busy ? t("connect.busy") : !lan && !online ? t("connect.waitServer") : t("connect.go")}</span>
           </button>
         </div>
 
+        {lan && <p className="muted small connect-note">{t("connect.lanHint")}</p>}
+        {found.length > 0 && (
+          <div className="connect-found">
+            <p className="muted small">{t("connect.found")}</p>
+            <div className="connect-found-list">
+              {found.map((d) => (
+                <button
+                  key={d.key}
+                  className="found-device"
+                  disabled={busy}
+                  onClick={() => store.patchDraft({ lanAddr: d.addr })}
+                >
+                  <span>{d.name || d.addr}</span>
+                  <span className="muted small">
+                    {d.os} · {d.addr}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {pairingProblem && <p className="muted small connect-note">{t("connect.pairingHint")}</p>}
         {error && (
           <div className="error-box left" role="alert">

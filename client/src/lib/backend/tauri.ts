@@ -10,6 +10,11 @@ import type {
   Backend,
   HostPanel,
   HostView,
+  LanConfig,
+  LanConfigResult,
+  LanDevice,
+  LanQr,
+  LanSettings,
   PopoutFrames,
   SavedDevice,
   ServerConfig,
@@ -73,6 +78,12 @@ const serverSettings: ServerSettings = {
   set: (server, fingerprint) => invoke<ServerConfig>("set_server_config", { server, fingerprint }),
 };
 
+/** 局域网直连（被控端，见 src-tauri/src/config.rs 的 LanSettings）：重启 Airhand 后生效 */
+const lanSettings: LanSettings = {
+  get: () => invoke<LanConfig>("lan_config"),
+  set: (enabled, port) => invoke<LanConfigResult>("set_lan_config", { enabled, port }),
+};
+
 /** 本机（被控端，见 src-tauri/src/lib.rs 的 HostView）：托盘菜单里的操作也会发 host-changed */
 const host: HostPanel = {
   status: () => invoke<HostView>("host_status"),
@@ -93,6 +104,13 @@ class DesktopConsole extends ConsoleLink implements Backend {
   readonly popouts = popoutFrames;
   readonly updates = updates;
   readonly serverSettings = serverSettings;
+  readonly lanSettings = lanSettings;
+  lanDevices() {
+    return invoke<LanDevice[]>("lan_devices");
+  }
+  lanQr() {
+    return invoke<LanQr | null>("lan_qr");
+  }
   readonly host = host;
   readonly sessionWindows = sessionWindows;
 

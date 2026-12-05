@@ -119,7 +119,13 @@ object Commands {
         pairing: String? = null,
         audio: Boolean = false,
         privacy: Boolean = false,
-    ): JSONObject = options(resume, settings, hostKey, pairing, audio, privacy).put("cmd", "connect").put("code", code)
+        addr: String? = null,
+    ): JSONObject {
+        val o = options(resume, settings, hostKey, pairing, audio, privacy).put("cmd", "connect").put("code", code)
+        // 局域网直连：地址作为 connect 的同级可选字段；不走局域网时不要出现（保持和中转命令完全一样）
+        if (addr != null) o.put("addr", addr)
+        return o
+    }
 
     /** 连接选项（`ConnectOptions`） */
     fun options(resume: String?, settings: Quality, hostKey: String?, pairing: String?, audio: Boolean, privacy: Boolean): JSONObject =

@@ -127,6 +127,25 @@ export default {
   "connect.pairing": "配对码",
   "connect.pairingHint": "对方显示的 6 位配对码（电脑在托盘菜单里，手机在 Airhand 的“共享本机”页）。配对之后对方记住本机，下次不用再输",
   "connect.customQuality": "自定义画质",
+  "connect.lanAddr": "局域网地址",
+  "connect.lanAddrPlaceholder": "例如 192.168.1.2:48610",
+  "connect.lanHint": "同一局域网时可以不经服务器直连；需要对方在设置里打开“局域网直连”",
+  "connect.found": "发现的局域网设备（点一下填入地址）",
+
+  // 局域网直连（设置页，桌面版被控端）
+  "lan.title": "局域网直连",
+  "lan.hint": "允许同一局域网的设备不经过中转服务器直接连接",
+  "lan.on": "已开启",
+  "lan.off": "已关闭",
+  "lan.port": "监听端口",
+  "lan.portHint": "UDP 端口，默认 48610",
+  "lan.portReserved": "端口 {port} 留给局域网设备发现，换一个监听端口",
+  "lan.restart": "修改后重新启动 Airhand 生效。",
+  "lan.fwAdded": "已自动添加防火墙放行规则（AirhandLAN，UDP）",
+  "lan.fwExists": "防火墙已放行这个端口（规则 AirhandLAN，UDP）",
+  "lan.fwDeclined": "防火墙规则添加未成功（服务里自动添加失败，或弹的 UAC 授权被取消），别的设备可能连不上；需要手动放行 UDP {port}",
+  "lan.qrHint": "用手机 Airhand 扫码连接（二维码里包含配对码 {pairing}，不要公开）",
+  "lan.qrUnavailable": "没有可用的局域网地址，检查网络连接。",
 
   // 我的设备（新建连接页）
   "devices.title": "我的设备",

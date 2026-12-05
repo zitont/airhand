@@ -27,6 +27,8 @@ mod devices;
 #[cfg(test)]
 mod e2e;
 mod ephemeral;
+#[cfg(windows)]
+mod firewall;
 mod fullscreen;
 pub mod host;
 #[cfg(target_os = "macos")]
@@ -83,6 +85,9 @@ pub struct AppState {
     console: tokio::sync::OnceCell<String>,
     /// 自动更新（启动时开始；这个构建没有更新源时没有，见 [`update`]）
     updater: std::sync::OnceLock<update::Updater>,
+    /// 局域网自动发现（第一次要设备列表时开始监听；端口被占用时为 `None`）
+    lan_devices:
+        tokio::sync::OnceCell<Option<std::sync::Arc<airhand_link::lan::discover::LanDevices>>>,
 }
 
 #[derive(Default)]
@@ -748,6 +753,125 @@ async fn set_server_config(
     server_config().await
 }
 
+/// 局域网直连的设置（被控端）
+#[tauri::command]
+async fn lan_config() -> Result<config::LanSettings, Problem> {
+    Ok(config::settings().lan.clone())
+}
+
+/// 局域网设置改完的结果：配置之外还说防火墙规则的情况
+/// （`added` 自动添加了 / `exists` 本来就有（端口也对） / `declined` 没添加成 / `skipped` 没开启 / `unsupported` 不是 Windows）
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LanConfigResult {
+    config: config::LanSettings,
+    firewall: &'static str,
+}
+
+/// 修改局域网直连的设置（写进 config.toml；被控端在下次启动时按新设置监听）。开启时顺便把防火墙也办好：
+/// * Windows 为所有用户安装：配置文件在安装目录（托盘没有写权限），经命名管道交给服务里的被控端写，
+///   防火墙规则也由它以 SYSTEM 身份直接跑 netsh 静默添加，不弹 UAC（[`firewall::add_silent`]）。
+///   托盘只读地核对两件事：配置文件出现了新设置（证明服务确实处理了这次命令）、规则按新端口放行；
+/// * 仅为当前用户安装、调试构建：被控端在本进程里运行，配置文件直接写；防火墙走弹一次 UAC 的兜底
+///   （[`firewall::add_via_uac`]，用户可以取消，取消之后提示手动放行）。
+#[tauri::command]
+#[cfg_attr(not(windows), allow(unused_variables))]
+async fn set_lan_config(
+    state: tauri::State<'_, AppState>,
+    enabled: bool,
+    port: u16,
+) -> Result<LanConfigResult, Problem> {
+    // 0 不是合法端口；48611 是局域网发现广播占用的 UDP 端口，做监听端口会和广播冲突
+    if port == 0 || port == airhand_proto::lan::BEACON_PORT {
+        return Err(Problem::failed("invalid LAN port"));
+    }
+    let lan = config::LanSettings { enabled, port };
+    #[cfg(windows)]
+    if state.service_mode {
+        // 发送前先看规则（查询不提权）：已经按这个端口放行时服务不会重建，回 `exists`
+        let had_rule = tauri::async_runtime::spawn_blocking(move || firewall::rule_matches(port))
+            .await
+            .map_err(Problem::failed)?;
+        {
+            let connected = state.hub.borrow().service.is_some_and(|s| s.connected);
+            let sv = state.services.lock().unwrap();
+            match &sv.host {
+                Some(Hosting::Service(link)) if connected => {
+                    link.send(winsvc::ipc::ToAgent::SetLan { enabled, port })
+                }
+                _ => {
+                    return Err(Problem::failed(
+                        "the Airhand service isn't reachable from this session",
+                    ));
+                }
+            }
+        }
+        // 配置文件由服务里的被控端写：只读轮询核对它确实处理了这次命令
+        let saved = {
+            let want = lan.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                loop {
+                    if config::saved_lan().as_ref() == Some(&want) {
+                        return true;
+                    }
+                    if std::time::Instant::now() >= deadline {
+                        return false;
+                    }
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+            })
+            .await
+            .map_err(Problem::failed)?
+        };
+        if !saved {
+            return Err(Problem::failed(
+                "the Airhand service didn't apply the new LAN settings (see its log)",
+            ));
+        }
+        let firewall = if !enabled {
+            "skipped"
+        } else if had_rule {
+            "exists"
+        } else if tauri::async_runtime::spawn_blocking(move || {
+            firewall::wait_for_match(port, Duration::from_secs(5))
+        })
+        .await
+        .map_err(Problem::failed)?
+        {
+            "added"
+        } else {
+            "declined"
+        };
+        return Ok(LanConfigResult {
+            config: lan,
+            firewall,
+        });
+    }
+    let to_save = lan.clone();
+    tauri::async_runtime::spawn_blocking(move || config::save_lan(&to_save))
+        .await
+        .map_err(Problem::failed)?
+        .map_err(|e| Problem::failed(format!("{e:#}")))?;
+    let firewall = if enabled {
+        tauri::async_runtime::spawn_blocking(move || {
+            #[cfg(windows)]
+            {
+                firewall::apply(port, true)
+            }
+            #[cfg(not(windows))]
+            {
+                "unsupported"
+            }
+        })
+        .await
+        .map_err(Problem::failed)?
+    } else {
+        "skipped"
+    };
+    Ok(LanConfigResult { config: lan, firewall })
+}
+
 /// 控制台切换界面语言
 #[tauri::command]
 fn set_language(app: AppHandle, lang: Lang) {
@@ -935,6 +1059,91 @@ fn host_status(state: tauri::State<'_, AppState>) -> HostView {
     host_view(&state.hub.borrow())
 }
 
+/// 局域网自动发现到的一台设备（桌面版控制端）
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LanDeviceView {
+    name: String,
+    os: String,
+    addr: String,
+    /// 被控端公钥（64 位十六进制）
+    key: String,
+}
+
+/// 自动发现到的局域网设备。第一次调用时开始监听广播；端口被占用时返回空列表，手动 IP 仍然可以连
+#[tauri::command]
+async fn lan_devices(state: tauri::State<'_, AppState>) -> Result<Vec<LanDeviceView>, Problem> {
+    let devices = match state
+        .lan_devices
+        .get_or_try_init(|| async {
+            match airhand_link::lan::discover::LanDevices::start().await {
+                Ok(d) => Ok::<_, Problem>(Some(std::sync::Arc::new(d))),
+                Err(e) => {
+                    tracing::warn!("LAN discovery is unavailable: {e:#}");
+                    Ok(None)
+                }
+            }
+        })
+        .await
+    {
+        Ok(d) => d,
+        Err(e) => return Err(e),
+    };
+    Ok(devices
+        .as_ref()
+        .map(|d| {
+            d.snapshot()
+                .into_iter()
+                .map(|x| LanDeviceView {
+                    name: x.name,
+                    os: x.os,
+                    addr: x.addr.to_string(),
+                    key: airhand_link::secure::hex(&x.key),
+                })
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+/// 设置页的局域网二维码：地址 + 当前配对码。二维码包含配对码，显示时提示不要公开
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LanQr {
+    url: String,
+    addr: String,
+    pairing: String,
+    /// SVG（由 qrcode 生成，前端直接显示）
+    svg: String,
+}
+
+#[tauri::command]
+async fn lan_qr(state: tauri::State<'_, AppState>) -> Result<Option<LanQr>, Problem> {
+    let lan = config::settings().lan.clone();
+    if !lan.enabled {
+        return Ok(None);
+    }
+    let Some(pairing) = state.hub.borrow().host.pairing.clone() else {
+        return Ok(None);
+    };
+    let Some(ip) = airhand_link::lan::local_addrs().into_iter().next() else {
+        return Ok(None);
+    };
+    let addr = std::net::SocketAddr::new(ip, lan.port);
+    let url = airhand_proto::lan::qr_url(addr, &pairing);
+    let code = qrcode::QrCode::new(url.as_bytes())
+        .map_err(|e| Problem::failed(format!("can't encode the LAN QR code: {e}")))?;
+    let svg = code
+        .render::<qrcode::render::svg::Color>()
+        .min_dimensions(180, 180)
+        .build();
+    Ok(Some(LanQr {
+        url,
+        addr: addr.to_string(),
+        pairing,
+        svg,
+    }))
+}
+
 /// 控制台首页上对本机的操作，和托盘菜单里的一样（见 [`on_menu`]）：
 /// `kickAll` 断开所有控制端、`newCode` 更换控制码、`newPairing` 更换配对码、`forgetPaired` 忘掉配对过的控制端、
 /// `startService` 启动被控端服务（Windows 安装版）
@@ -1059,6 +1268,7 @@ pub fn run() {
             service_mode,
             console: Default::default(),
             updater: Default::default(),
+            lan_devices: Default::default(),
         })
         // 控制台的麦克风（把本机的麦克风发给对方，见 client/src/lib/mic.ts）：用户在连接里打开了才会用到，
         // 直接允许，不再弹 WebView 自己的询问（控制台的数据目录是临时的，不然每次打开控制台都要问一遍）
@@ -1081,6 +1291,10 @@ pub fn run() {
             devices_save,
             server_config,
             set_server_config,
+            lan_config,
+            set_lan_config,
+            lan_devices,
+            lan_qr,
             update_status,
             update_check,
             update_install,

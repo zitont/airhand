@@ -191,6 +191,9 @@ pub enum Call {
     Connect {
         code: String,
         ch: u32,
+        /// 局域网地址（`IP[:端口]`）：有它时直接连局域网，不经过中转服务器
+        #[serde(default)]
+        addr: Option<String>,
         #[serde(default)]
         clipboard: bool,
         #[serde(flatten)]
@@ -642,6 +645,7 @@ impl Console {
             Call::Connect {
                 code,
                 ch,
+                addr,
                 clipboard,
                 opts,
             } => {
@@ -667,7 +671,10 @@ impl Console {
                         out: out.clone(),
                         _guard: guard,
                     });
-                    let r = svc.connect(&code, opts, ui, frontend).await;
+                    let r = match addr.filter(|a| !a.trim().is_empty()) {
+                        Some(addr) => svc.connect_lan(&addr, &code, opts, ui, frontend).await,
+                        None => svc.connect(&code, opts, ui, frontend).await,
+                    };
                     out.reply(
                         req.id,
                         r.and_then(|info| serde_json::to_value(info).map_err(Problem::failed)),
@@ -970,6 +977,7 @@ mod tests {
             ch,
             clipboard,
             opts,
+            ..
         } = r.call
         else {
             panic!("{:?}", r.call)

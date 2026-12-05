@@ -106,6 +106,20 @@ pub extern "system" fn Java_app_airhand_android_core_Native_checkFingerprint(
     new_string(&mut env, r)
 }
 
+/// 解析局域网二维码：返回 JSON `{"addr":"IP:端口","pairing":"123456"}`；不是本程序的二维码时返回 null
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_airhand_android_core_Native_lanParseUrl(
+    mut env: JNIEnv,
+    _: JClass,
+    url: JString,
+) -> jstring {
+    let url = get_string(&mut env, &url).unwrap_or_default();
+    let parsed = airhand_proto::lan::parse_qr(&url).map(|(addr, pairing)| {
+        serde_json::json!({ "addr": addr.to_string(), "pairing": pairing }).to_string()
+    });
+    new_string(&mut env, parsed)
+}
+
 // ───────────────────────────── 控制端 ─────────────────────────────
 
 #[unsafe(no_mangle)]

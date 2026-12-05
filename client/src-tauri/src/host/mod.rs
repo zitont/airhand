@@ -27,12 +27,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use airhand_link::ServerState;
 use airhand_link::files::LocalFs;
-use airhand_link::host::HostEvents;
+use airhand_link::host::{Gate, HostEvents};
 use airhand_proto::signal::Reclaim;
 
 use gate::DesktopGate;
 use tauri::async_runtime::JoinHandle;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tracing::{info, warn};
 
 pub use airhand_link::host::HostCmd;
@@ -180,6 +180,8 @@ pub struct HostService {
     gate: Arc<DesktopGate>,
     /// 被控端运行期间按"不自动睡眠"不让电脑空闲睡眠（macOS，见 [`power`]）
     _hosting: power::Hosting,
+    /// 局域网直连的监听任务（[`config::LanSettings`] 打开时才有）
+    lan: Option<LanTask>,
 }
 
 impl HostService {
@@ -200,15 +202,42 @@ impl HostService {
         let gate = DesktopGate::load(hub.clone());
         let (cmd, rx) = mpsc::unbounded_channel();
         let task = tauri::async_runtime::spawn(run(hub, gate.clone(), code, rx));
+        let lan_cfg = config::settings().lan.clone();
+        let lan = if lan_cfg.enabled {
+            let (kick, kick_rx) = watch::channel(airhand_proto::session::ByeReason::Kicked);
+            let listener =
+                tauri::async_runtime::spawn(run_lan(gate.clone(), lan_cfg.port, kick_rx));
+            let key = *gate.identity().public();
+            let name = crate::app_info().hostname;
+            let os = std::env::consts::OS.to_string();
+            let port = lan_cfg.port;
+            let beacon = tauri::async_runtime::spawn(async move {
+                if let Err(e) = airhand_link::lan::discover::publish(name, os, port, key).await {
+                    warn!("can't publish LAN discovery: {e:#}");
+                }
+            });
+            Some(LanTask {
+                listener,
+                beacon,
+                kick,
+            })
+        } else {
+            None
+        };
         Self {
             task,
             cmd,
             gate,
+            lan,
             _hosting: power::hosting(),
         }
     }
 
     pub fn send(&self, c: HostCmd) {
+        // 局域网会话和中转会话一样要收到"断开所有控制端"的通知
+        if let Some(lan) = &self.lan {
+            lan.kick.send_replace(c.reason());
+        }
         let _ = self.cmd.send(c);
     }
 
@@ -228,6 +257,42 @@ impl Drop for HostService {
     fn drop(&mut self) {
         // 中止任务会依次释放会话、QUIC 连接（自动向服务器发送关闭帧）
         self.task.abort();
+        // 局域网监听也一起停：端口不再被占用
+        if let Some(lan) = &self.lan {
+            lan.listener.abort();
+            lan.beacon.abort();
+        }
+    }
+}
+
+/// 局域网直连的监听、发现广播，以及"断开所有控制端"的通知
+struct LanTask {
+    listener: JoinHandle<()>,
+    beacon: JoinHandle<()>,
+    kick: watch::Sender<airhand_proto::session::ByeReason>,
+}
+
+/// 监听局域网端口，把每个连上来的控制端交给和中转完全相同的会话层。
+/// 端口被占用、没有权限绑定时只记日志：中转照常工作。
+async fn run_lan(
+    gate: Arc<DesktopGate>,
+    port: u16,
+    kick: watch::Receiver<airhand_proto::session::ByeReason>,
+) {
+    let host =
+        airhand_link::lan::host::bind(airhand_link::lan::host::HostOptions { port, code: 0 });
+    match host.await {
+        Ok(host) => {
+            info!(port, "LAN host listening");
+            host.serve(kick, move |inc| {
+                let gate = gate.clone();
+                async move {
+                    let _ = session::run(inc, gate).await;
+                }
+            })
+            .await;
+        }
+        Err(e) => warn!("can't start the LAN listener: {e:#}"),
     }
 }
 

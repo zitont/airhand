@@ -46,6 +46,13 @@
     <!-- Remote tab -->
     <string name="connect_title">Connect to a device</string>
     <string name="connect_hint">Enter the 6-digit control code shown in Airhand on the other device</string>
+    <string name="connect_lan">LAN direct</string>
+    <string name="connect_lan_hint">On the same network, connect without the relay server; turn on LAN direct on the other computer</string>
+    <string name="connect_lan_open">Enter address</string>
+    <string name="connect_lan_address">LAN address</string>
+    <string name="connect_lan_placeholder">e.g. 192.168.1.2:48610</string>
+    <string name="connect_lan_scan">Scan</string>
+    <string name="connect_lan_scan_bad">Not an Airhand LAN QR code</string>
     <string name="connect_paste">Paste code</string>
     <string name="connect_no_code_in_clipboard">There\'s no control code on the clipboard</string>
     <string name="my_devices">My devices</string>

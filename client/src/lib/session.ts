@@ -219,6 +219,8 @@ export class RemoteSession {
   private retryTimer: number | undefined;
   /** 控制码（数字），用来认出 hostOnline 通知 */
   private readonly codeNum: number;
+  /** 局域网地址（`IP[:端口]`）：不走服务器时用来连接 */
+  readonly lanAddr: string | null;
   /** 重连凭证：连上过就有，重连时带上（对方换了控制码就作废） */
   private resume: ResumeToken | null = null;
   /** 对方的端到端加密公钥：我的设备里记着的，或者第一次连上时记下的；之后只认它（对不上是 hostKeyChanged） */
@@ -292,9 +294,11 @@ export class RemoteSession {
     settings: QualitySettings,
     saved?: Pick<SavedDevice, "resume" | "name" | "os" | "hostKey" | "mouse" | "swapCtrlCommand">,
     pairing?: string | null,
+    addr?: string,
   ) {
     this.code = code;
     this.codeNum = Number(code.replace(/\D/g, ""));
+    this.lanAddr = addr?.trim() || null;
     this.settings = settings;
     if (saved) {
       this.resume = saved.resume;
@@ -436,6 +440,7 @@ export class RemoteSession {
           audio,
           view,
           privacy: this.privacyWanted,
+          addr: this.lanAddr ?? undefined,
         },
         this.view,
         onEvent,

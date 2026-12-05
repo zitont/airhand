@@ -8,7 +8,7 @@ import { Controlled } from "./Controlled";
 import { useHost } from "./ThisDevice";
 import { WINDOW_MODE } from "../lib/session-window";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, type LaunchItem, type QualitySettings, type SavedDevice } from "../lib/api";
+import { api, toProblem, type LanConfig, type LanQr, type LaunchItem, type QualitySettings, type SavedDevice } from "../lib/api";
 import { addLaunchItem, connectTo, forgetDevice, removeLaunchItem, renameDevice } from "../lib/actions";
 import { bestCodec } from "../lib/codec";
 import { MAX_LAUNCH, deviceTitle, fmtCode, launchTitle, relativeTime, validLaunch } from "../lib/devices";
@@ -41,6 +41,7 @@ import {
   IconPencil,
   IconPhone,
   IconPlus,
+  IconPorts,
   IconSettings,
   IconTrash,
   IconWarn,
@@ -678,9 +679,12 @@ function SettingsPage({ tab }: { tab: SettingsTab }) {
       )}
 
       {current === "network" && (
-        <section className="card set-card server-card">
-          <ServerDetails />
-        </section>
+        <>
+          <section className="card set-card server-card">
+            <ServerDetails />
+          </section>
+          <LanSettingsCard />
+        </>
       )}
 
       {current === "update" && (
@@ -726,5 +730,140 @@ function SetRow({
       </span>
       <span className="set-control">{control}</span>
     </div>
+  );
+}
+
+/** 局域网发现广播占用的 UDP 端口（和 Rust 的 airhand_proto::lan::BEACON_PORT 一致）：不能用作监听端口 */
+const LAN_BEACON_PORT = 48611;
+
+/** 局域网直连（被控端）：开关和监听端口。改了之后重新启动 Airhand 生效 */
+function LanSettingsCard() {
+  const t = useT();
+  const lan = api.lanSettings;
+  const [cfg, setCfg] = useState<LanConfig | null>(null);
+  const [port, setPort] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [fw, setFw] = useState<string | null>(null);
+  const [qr, setQr] = useState<LanQr | null>(null);
+
+  useEffect(() => {
+    if (!lan) return;
+    void lan
+      .get()
+      .then((c) => {
+        setCfg(c);
+        setPort(String(c.port));
+      })
+      .catch((e) => setError(problemText(toProblem(e))));
+  }, [lan]);
+
+  // 打开时显示二维码（地址 + 当前配对码）；改了开关之后重新取
+  useEffect(() => {
+    const get = api.lanQr;
+    if (!get) return;
+    if (!cfg?.enabled) {
+      setQr(null);
+      return;
+    }
+    let alive = true;
+    void get()
+      .then((v) => {
+        if (alive) setQr(v);
+      })
+      .catch(() => {
+        if (alive) setQr(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [cfg?.enabled]);
+
+  if (!lan) return null;
+
+  const save = async (enabled: boolean) => {
+    if (busy || !cfg) return;
+    setBusy(true);
+    try {
+      const next = Math.min(65535, Math.max(1, Math.trunc(Number(port) || cfg.port)));
+      // 后端同样会拒绝（set_lan_config）；这里先拦，给用户看得懂的提示而不是通用报错
+      if (next === LAN_BEACON_PORT) {
+        setError(t("lan.portReserved", { port: String(next) }));
+        return;
+      }
+      const r = await lan.set(enabled, next);
+      setCfg(r.config);
+      setPort(String(r.config.port));
+      setFw(r.firewall);
+      setError(null);
+    } catch (e) {
+      // Tauri 命令失败时 reject 的是 Problem 对象：直接 String() 会变成 "[object Object]"
+      setError(problemText(toProblem(e)));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="card set-card">
+      <div className="set-list">
+        <SetRow
+          icon={<IconGlobe size={20} />}
+          title={t("lan.title")}
+          hint={t("lan.hint")}
+          control={
+            <button className="primary-btn" disabled={!cfg || busy} onClick={() => cfg && void save(!cfg.enabled)}>
+              {cfg?.enabled ? t("lan.on") : t("lan.off")}
+            </button>
+          }
+        />
+        <SetRow
+          icon={<IconPorts size={20} />}
+          title={t("lan.port")}
+          hint={t("lan.portHint")}
+          control={
+            <input
+              className="line-input"
+              type="number"
+              min={1}
+              max={65535}
+              value={port}
+              disabled={!cfg || busy}
+              onChange={(e) => setPort(e.target.value)}
+              onBlur={() => cfg && void save(cfg.enabled)}
+            />
+          }
+/>
+        {cfg?.enabled && (
+          <div className="lan-qr">
+            {qr ? (
+              <>
+                {/* 后端用 qrcode 生成的 SVG（内容是本机地址 + 配对码） */}
+                <div className="lan-qr-code" dangerouslySetInnerHTML={{ __html: qr.svg }} />
+                <div className="lan-qr-info">
+                  <span className="mono">{qr.addr}</span>
+                  <span className="muted small">{t("lan.qrHint", { pairing: qr.pairing })}</span>
+                </div>
+              </>
+            ) : (
+              <p className="muted small">{t("lan.qrUnavailable")}</p>
+            )}
+          </div>
+        )}
+        {error && (
+          <div className="error-box left" role="alert">
+            <IconWarn size={15} />
+            <span>{error}</span>
+          </div>
+        )}
+        <p className="muted small">{t("lan.restart")}</p>
+        {/* 规则加好了（added/exists）只报好消息；要用户手动放行只在 declined 时说 */}
+        {fw === "added" && <p className="muted small">{t("lan.fwAdded")}</p>}
+        {fw === "exists" && <p className="muted small">{t("lan.fwExists")}</p>}
+        {fw === "declined" && (
+          <p className="muted small">{t("lan.fwDeclined", { port: String(cfg?.port ?? "") })}</p>
+        )}
+      </div>
+    </section>
   );
 }

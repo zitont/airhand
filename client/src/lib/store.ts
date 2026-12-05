@@ -18,6 +18,8 @@ export interface Draft {
   preset: PresetId;
   /** 配对码（对方要求配对时才显示这一栏，见 ConnectView） */
   pairing: string;
+  /** 局域网地址（`IP[:端口]`）：填了就直接连局域网，不经过服务器 */
+  lanAddr: string;
   busy: boolean;
   /** 保存类型而不是文字：切换语言后错误提示也跟着变 */
   error: Problem | null;
@@ -131,6 +133,7 @@ export const emptyDraft = (): Draft => ({
   digits: Array(6).fill(""),
   preset: DEFAULT_PRESET,
   pairing: "",
+  lanAddr: "",
   busy: false,
   error: null,
 });

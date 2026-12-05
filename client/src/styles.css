@@ -3469,6 +3469,50 @@ select.line-input {
 .connect-note {
   margin: 10px 0 0;
 }
+.connect-found {
+  margin-top: 10px;
+}
+.connect-found-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.found-device {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.found-device:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.lan-qr {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin-top: 12px;
+}
+.lan-qr-code svg {
+  display: block;
+  width: 160px;
+  height: 160px;
+  padding: 8px;
+  background: #fff;
+  border-radius: 8px;
+}
+.lan-qr-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
 .connect-card .error-box {
   margin-top: 12px;
 }

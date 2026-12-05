@@ -4,6 +4,12 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import app.airhand.android.core.Native
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import org.json.JSONObject
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -99,6 +105,9 @@ fun ConnectTab(modifier: Modifier, snackbar: SnackbarHostState, onOpenSettings: 
     val phase = session?.phase?.collectAsState()?.value
 
     var code by rememberSaveable { mutableStateOf("") }
+    var lanAddr by rememberSaveable { mutableStateOf("") }
+    var lanDialog by remember { mutableStateOf(false) }
+
     var error by remember { mutableStateOf<String?>(null) }
     var errorCode by remember { mutableStateOf<String?>(null) }
     var serverDetails by remember { mutableStateOf(false) }
@@ -106,6 +115,25 @@ fun ConnectTab(modifier: Modifier, snackbar: SnackbarHostState, onOpenSettings: 
     // 端到端握手要用户决定的失败（要配对码 / 对方的身份变了）：哪个控制码、什么问题
     var askUser by remember { mutableStateOf<Pair<String, Problem>?>(null) }
     var deleting by remember { mutableStateOf<SavedDevice?>(null) }
+    // 扫被控端设置页的二维码：地址和配对码都在里面，扫到直接连
+    val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val contents = result.contents ?: return@rememberLauncherForActivityResult
+        val parsed = Native.lanParseUrl(contents)
+        if (parsed == null) {
+            scope.launch { snackbar.showSnackbar(ctx.getString(R.string.connect_lan_scan_bad)) }
+            return@rememberLauncherForActivityResult
+        }
+        val o = JSONObject(parsed)
+        val target = o.optString("addr")
+        if (target.isBlank()) {
+            scope.launch { snackbar.showSnackbar(ctx.getString(R.string.connect_lan_scan_bad)) }
+            return@rememberLauncherForActivityResult
+        }
+        lanAddr = target
+        error = null
+        errorCode = null
+        app.startLanSession(target, o.optString("pairing").ifBlank { null })
+    }
     val clipHasText = rememberClipHasText()
 
     // 第一次连接失败：在原地显示原因，会话作废
@@ -229,6 +257,51 @@ fun ConnectTab(modifier: Modifier, snackbar: SnackbarHostState, onOpenSettings: 
             }
         }
 
+        // 局域网直连：不走服务器，输入对方 IP[:端口]（第一次连接还要配对码）
+        item {
+            Card(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            ) {
+                Row(
+                    Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.connect_lan), style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            stringResource(R.string.connect_lan_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (lanAddr.isNotBlank()) {
+                            Text(
+                                lanAddr,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    TextButton(onClick = {
+                        scan.launch(ScanOptions().apply {
+                            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                            setPrompt(ctx.getString(R.string.connect_lan))
+                            setBeepEnabled(false)
+                            setOrientationLocked(false)
+                        })
+                    }, enabled = busyCode == null) {
+                        Text(stringResource(R.string.connect_lan_scan))
+                    }
+                    TextButton(onClick = { lanDialog = true }, enabled = busyCode == null) {
+                        Text(stringResource(R.string.connect_lan_open))
+                    }
+                }
+            }
+        }
+
         // 会话还在（例如按了主页键离开了远程画面）：一键回去
         val s = session
         if (s != null && (phase is RemoteSession.Phase.Live || phase is RemoteSession.Phase.Reconnecting)) {
@@ -289,7 +362,9 @@ fun ConnectTab(modifier: Modifier, snackbar: SnackbarHostState, onOpenSettings: 
                 askUser = null
                 error = null
                 errorCode = null
-                app.startSession(c, viewOnly = false, pairing = it.filter(Char::isDigit))
+                val pairing = it.filter(Char::isDigit)
+                if (c == lanAddr) app.startLanSession(c, pairing = pairing)
+                else app.startSession(c, viewOnly = false, pairing = pairing)
             },
         )
     }

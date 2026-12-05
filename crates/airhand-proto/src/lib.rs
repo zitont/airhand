@@ -33,6 +33,7 @@ pub mod datagram;
 pub mod files;
 pub mod framing;
 pub mod handshake;
+pub mod lan;
 pub mod media;
 pub mod session;
 pub mod signal;
@@ -52,6 +53,8 @@ pub const SESSION_VERSION: u16 = 1;
 pub const ALPN: &[u8] = b"airhand/1";
 /// 会话内协商的直连 QUIC ALPN。
 pub const DIRECT_ALPN: &[u8] = b"airhand-direct/1";
+/// 局域网直连（不需要中转服务器）的 QUIC ALPN。
+pub const LAN_ALPN: &[u8] = b"airhand-lan/1";
 
 /// 控制码范围：6 位数字，首位不为 0。
 pub const CODE_MIN: u32 = 100_000;

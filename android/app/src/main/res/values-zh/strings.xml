@@ -45,6 +45,13 @@
     <!-- 远程页 -->
     <string name="connect_title">连接到设备</string>
     <string name="connect_hint">输入对方 Airhand 上显示的 6 位控制码</string>
+    <string name="connect_lan">局域网直连</string>
+    <string name="connect_lan_hint">同一局域网时可以不走服务器；需要对方打开“局域网直连”</string>
+    <string name="connect_lan_open">输入地址</string>
+    <string name="connect_lan_address">局域网地址</string>
+    <string name="connect_lan_placeholder">例如 192.168.1.2:48610</string>
+    <string name="connect_lan_scan">扫码</string>
+    <string name="connect_lan_scan_bad">不是 Airhand 的局域网二维码</string>
     <string name="connect_paste">粘贴控制码</string>
     <string name="connect_no_code_in_clipboard">剪贴板里没有控制码</string>
     <string name="my_devices">我的设备</string>

@@ -72,6 +72,7 @@ use std::time::Duration;
 
 use crate::direct;
 use crate::files::{Files, Provider, RemoteOffer};
+use crate::lan;
 use crate::lanes::Router;
 use crate::secure::{self, Identity, InitiatorParams};
 use crate::tasks::OwnedTask;
@@ -583,6 +584,142 @@ impl ControllerService {
             host_name: grant.host_name,
             host_os: grant.host_os,
             resume: grant.resume,
+            host_key: secure::hex(&peer),
+            safety,
+        })
+    }
+
+    /// 连接一个局域网被控端（不经过中转服务器）。`addr` 是手动输入的 `IP[:端口]`，端口默认 48610；
+    /// 之后的事件、画面、输入和走中转时完全一样。
+    pub async fn connect_lan(
+        &self,
+        addr: &str,
+        code: &str,
+        opts: ConnectOptions,
+        ui: Arc<dyn SessionUi>,
+        frontend: Frontend,
+    ) -> Result<SessionInfo, Problem> {
+        let addr = lan::controller::parse_addr(addr).map_err(|e| Problem::failed(e.to_string()))?;
+        let pairing = match opts.pairing.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(p) => Some(airhand_proto::parse_pairing(p).ok_or(Problem::PairingFailed)?),
+        };
+        let host_key = match opts.host_key.as_deref() {
+            None | Some("") => None,
+            Some(k) => {
+                Some(secure::unhex32(k).ok_or_else(|| Problem::failed("invalid saved host key"))?)
+            }
+        };
+        let intro = secure::controller_intro(
+            &self.inner.cfg.name,
+            &self.inner.cfg.os,
+            opts.settings,
+            opts.audio,
+            opts.view,
+            opts.privacy,
+        );
+        let link = lan::controller::open(lan::controller::ConnectOptions {
+            addr,
+            // 局域网会话码固定：第一次连接靠配对码（SPAKE2），配对过之后走 Known，不再用这个值
+            code: 0,
+            me: &self.inner.identity,
+            host_key,
+            pairing: pairing.as_deref(),
+            intro,
+        })
+        .await
+        .map_err(|e| Problem::from_error(e, Problem::failed))?;
+        let session = link
+            .establish()
+            .await
+            .map_err(|e| Problem::from_error(e, Problem::failed))?;
+        let (established, keep) = session.into_parts();
+        let session_id = established.session_id;
+        let (peer, safety) = (established.peer, established.safety.clone());
+        let arrivals = Arc::new(Mutex::new(session::arrivals()));
+
+        let sid = self.inner.next_sid.fetch_add(1, Ordering::Relaxed) + 1;
+        let (tx, rx) = queue::channel();
+        let (bulk_tx, bulk_rx) = mpsc::channel(BULK_QUEUE);
+        let (mic_tx, mic_rx) = mpsc::channel(MIC_QUEUE);
+        let mic = Mic {
+            tx: mic_tx,
+            on: AtomicBool::new(false),
+        };
+        let (file_keys, file_streams) = established.files;
+        let (files, files_task) = Files::start(
+            session_id,
+            established.paths.clone(),
+            file_keys,
+            None,
+            ControllerPeer(Mutex::new(Some((tx.clone(), bulk_tx.clone())))),
+            file_streams,
+        );
+        let remote: Arc<Mutex<Option<RemoteOffer>>> = Arc::default();
+        let feedback = Arc::new(session::Feedback::new(established.datagrams));
+        let (offers_tx, _offers) = mpsc::channel(4);
+        let (mode, clipboard) = match frontend {
+            Frontend::Desktop { clipboard, sync } => {
+                let enabled = Arc::new(AtomicBool::new(sync));
+                let mode = session::Mode::Desktop {
+                    clip: Arc::new(Mutex::new(clipboard)),
+                    enabled: enabled.clone(),
+                };
+                (mode, Some(enabled))
+            }
+            Frontend::Browser => (session::Mode::Browser, None),
+        };
+        let io = session::SessionIo {
+            control: established.control,
+            bulk: (established.bulk.0, bulk_rx, established.bulk.1),
+            bulk_tx: bulk_tx.clone(),
+            recv: established.receiver,
+            ui,
+            mode,
+            arrivals: arrivals.clone(),
+            feedback: feedback.clone(),
+            paths: established.paths,
+            // 局域网里没有打洞：直连任务永远不结束，等待一个不会来的候选地址
+            direct: session::Direct {
+                offers: offers_tx,
+                task: Box::pin(std::future::pending()),
+            },
+            mic: (session_id, mic_rx, established.mic),
+            files: (files.clone(), files_task),
+            remote: remote.clone(),
+        };
+        let registration = established.registration;
+        let inner = self.inner.clone();
+        let tx2 = tx.clone();
+        let mut sessions = self.inner.sessions.lock().unwrap();
+        let handle = self.inner.rt.spawn(async move {
+            let _keep = keep;
+            let _registration = registration;
+            session::run(sid, io, tx2, rx).await;
+            inner.sessions.lock().unwrap().remove(&sid);
+        });
+        sessions.insert(
+            sid,
+            SessionHandle {
+                tx,
+                bulk: bulk_tx,
+                task: handle.abort_handle(),
+                clipboard,
+                arrivals,
+                feedback,
+                mic,
+                files,
+                held: Arc::default(),
+                remote,
+            },
+        );
+        info!(sid, %addr, %safety, "LAN session established");
+        Ok(SessionInfo {
+            sid,
+            code: code.to_string(),
+            host_name: String::new(),
+            host_os: String::new(),
+            resume: [0u8; 16],
             host_key: secure::hex(&peer),
             safety,
         })

@@ -158,6 +158,25 @@ export interface ServerConfig {
   defaultFingerprint: string;
 }
 
+/** 局域网直连（被控端）的设置，与 Rust 的 config::LanSettings 对应 */
+export interface LanConfig {
+  enabled: boolean;
+  port: number;
+}
+
+/** 保存局域网设置的结果：`firewall` 说防火墙规则的情况（added=自动添加了，改端口时会按新端口重建 / exists=本来就有、端口也对 / declined=没添加成，需要手动放行 / skipped=没开启 / unsupported=不是 Windows）。安装版由 SYSTEM 服务静默添加，不弹 UAC；仅为当前用户安装和调试构建弹一次 UAC 兜底 */
+export interface LanConfigResult {
+  config: LanConfig;
+  firewall: string;
+}
+
+/** 桌面版：局域网直连的设置（网页控制台没有被控端） */
+export interface LanSettings {
+  get(): Promise<LanConfig>;
+  /** 保存（安装版经命名管道交给服务里的被控端写），重新启动 Airhand 后被控端才按新的设置监听；开启时自动加防火墙规则（安装版静默，其它构建弹一次 UAC 兜底） */
+  set(enabled: boolean, port: number): Promise<LanConfigResult>;
+}
+
 /** 桌面版：在控制台里改中转服务器的设置（网页版的服务器由部署时的环境变量决定，不能在页面里改） */
 export interface ServerSettings {
   get(): Promise<ServerConfig>;
@@ -287,6 +306,8 @@ export interface ConnectOptions {
   view?: StreamView[];
   /** 开始时要不要防窥模式：重连时带上现在的开关，对方的屏幕不会在重连的间隙里露出来；不带是不要 */
   privacy?: boolean;
+  /** 局域网地址（`IP[:端口]`）：有它时直接连局域网，不经过中转服务器 */
+  addr?: string;
 }
 
 /**
@@ -523,12 +544,40 @@ export interface Backend {
   readonly updates?: Updates;
   /** 改中转服务器的设置（只有桌面版） */
   readonly serverSettings?: ServerSettings;
+  /** 局域网直连的设置（只有桌面版） */
+  readonly lanSettings?: LanSettings;
   /** 本机（被控端）的状态和操作（只有桌面版） */
   readonly host?: HostPanel;
   /** 远程画面的窗口（只有桌面版：每台连着的电脑一个窗口，见 session-window.ts） */
   readonly sessionWindows?: SessionWindows;
+  /** 局域网自动发现（只有桌面版）：返回现在还在广播的设备 */
+  lanDevices?(): Promise<LanDevice[]>;
+  /** 设置页的局域网二维码（只有桌面版被控端）：没有开启、没有地址或没有配对码时为 null */
+  lanQr?(): Promise<LanQr | null>;
   /** 别的窗口保存了我的设备（桌面版：远程画面的窗口连上了一台、改了画质……）。返回取消订阅的函数 */
   onDevicesChanged?(cb: () => void): () => void;
+}
+
+/** 局域网自动发现到的一台设备（桌面版控制端） */
+export interface LanDevice {
+  name: string;
+  os: string;
+  /** 连接地址 `IP:端口` */
+  addr: string;
+  /** 被控端公钥（64 位十六进制） */
+  key: string;
+}
+
+/** 设置页的局域网二维码（桌面版被控端） */
+export interface LanQr {
+  /** 二维码内容（`airhand://lan?...`） */
+  url: string;
+  /** 本机地址 `IP:端口` */
+  addr: string;
+  /** 当前配对码（二维码里包含它） */
+  pairing: string;
+  /** SVG 图片 */
+  svg: string;
 }
 
 /** 远程画面的窗口（桌面版，见 src-tauri/src/session_window.rs） */

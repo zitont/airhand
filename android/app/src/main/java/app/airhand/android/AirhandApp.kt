@@ -76,16 +76,22 @@ class AirhandApp : Application() {
 
     /**
      * 连接一台设备（之前的会话会先关掉）。`pairing`：用户输入的配对码（对方要求配对，或者对方的身份变了、
-     * 要重新配对：配对码认的就是对方，连上之后记下对方现在的公钥）
+     * 要重新配对：配对码认的就是对方，连上之后记下对方现在的公钥）。`addr`：局域网地址（不走中转）
      */
-    fun startSession(code: String, viewOnly: Boolean, pairing: String? = null): RemoteSession {
-        android.util.Log.i("airhand", "connecting to $code${if (viewOnly) " (view only)" else ""}")
+    fun startSession(code: String, viewOnly: Boolean, pairing: String? = null, addr: String? = null): RemoteSession {
+        android.util.Log.i("airhand", "connecting to $code${if (viewOnly) " (view only)" else ""}${if (addr != null) " over LAN" else ""}")
         _session.value?.close()
         val saved = devices.get(code)
-        val s = RemoteSession(this, code, saved?.resume, viewOnly, saved?.hostKey, pairing)
+        val s = RemoteSession(this, code, saved?.resume, viewOnly, saved?.hostKey, pairing, addr)
         _session.value = s
         s.start()
         return s
+    }
+
+    /** 局域网直连：`addr` 是 `IP[:端口]`，`pairing` 是二维码里带的配对码（第一次连接时） */
+    fun startLanSession(addr: String, pairing: String? = null, viewOnly: Boolean = false): RemoteSession {
+        val target = addr.trim()
+        return startSession(target, viewOnly, pairing, addr = target)
     }
 
     fun endSession(s: RemoteSession? = _session.value) {

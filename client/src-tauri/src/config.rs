@@ -99,6 +99,25 @@ const KEEP_CHECK: Duration = if cfg!(test) {
     Duration::from_secs(3)
 };
 
+/// 局域网直连（不需要中转服务器）：被控端是否监听一个局域网端口
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LanSettings {
+    /// 允许同一局域网的设备直接连接
+    pub enabled: bool,
+    /// 监听的 UDP 端口（QUIC）
+    pub port: u16,
+}
+
+impl Default for LanSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            port: airhand_proto::lan::DEFAULT_PORT,
+        }
+    }
+}
+
 /// 进程启动时读到的配置。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
@@ -129,6 +148,8 @@ pub struct Settings {
     pub update_channel: crate::update::Channel,
     /// 自动检查更新（`check_updates`）。同上
     pub check_updates: bool,
+    /// 局域网直连（`[lan]`）：被控端是否监听、监听哪个端口
+    pub lan: LanSettings,
     /// 服务器分配的控制码和加密过的密钥（`[code]`），用 [`Settings::code`] 解开
     saved_code: Option<(i64, String)>,
 }
@@ -146,6 +167,7 @@ impl Default for Settings {
             pause_awdl: false,
             update_channel: crate::update::Channel::Stable,
             check_updates: true,
+            lan: LanSettings::default(),
             saved_code: None,
         }
     }
@@ -273,6 +295,19 @@ fn parse(text: &str) -> Result<Settings> {
     }
     if let Some(v) = doc.get("check_updates").and_then(|v| v.as_bool()) {
         s.check_updates = v;
+    }
+    if let Some(t) = doc.get("lan").and_then(Item::as_table_like) {
+        if let Some(on) = t.get("enabled").and_then(Item::as_bool) {
+            s.lan.enabled = on;
+        }
+        if let Some(port) = t
+            .get("port")
+            .and_then(Item::as_integer)
+            .and_then(|p| u16::try_from(p).ok())
+            .filter(|p| *p != 0)
+        {
+            s.lan.port = port;
+        }
     }
     if let Some(v) = doc.get("language").and_then(|v| v.as_str()) {
         s.language = Lang::from_code(v);
@@ -770,6 +805,10 @@ fn regenerate(before: Option<&str>) -> Result<DocumentMut> {
     }) {
         put_trust(&mut doc, &server, &fp);
     }
+    // 局域网直连的设置：文件被删掉重新生成时接着用
+    if let Some(item) = old.get("lan").filter(|i| i.is_table()) {
+        doc["lan"] = item.clone();
+    }
     // 端到端加密的身份、配对码、配对过的控制端：丢了的话控制端会认为本机"身份变了"，配对过的也要重新配对
     for key in ["host", "controller"] {
         if let Some(item) = old.get(key).filter(|i| i.is_table()) {
@@ -995,6 +1034,31 @@ fn put_language(doc: &mut DocumentMut, lang: Lang) {
         toml_edit::value(lang.code()),
         language_note,
     );
+}
+
+/// 保存局域网直连的设置（设置页里改的，重新启动被控端后生效）
+pub fn save_lan(s: &LanSettings) -> Result<()> {
+    edit(|doc| put_lan(doc, s))
+}
+
+/// 配置文件里现在的 `[lan]`（读不到、解析不了为 `None`）。
+/// Windows 安装版：局域网设置经命名管道交给服务里的被控端写（托盘没有写权限），
+/// 托盘用只读的它核对服务确实处理了这次命令（见 `set_lan_config`）
+pub fn saved_lan() -> Option<LanSettings> {
+    let text = read_text()?;
+    parse(&text).ok().map(|s| s.lan)
+}
+
+/// 写入 `[lan]`；没有这个表时建一个
+fn put_lan(doc: &mut DocumentMut, s: &LanSettings) -> Result<()> {
+    let table = doc
+        .entry("lan")
+        .or_insert(toml_edit::table())
+        .as_table_mut()
+        .ok_or_else(|| anyhow::anyhow!("`lan` in config.toml must be a table"))?;
+    table["enabled"] = toml_edit::value(s.enabled);
+    table["port"] = toml_edit::value(i64::from(s.port));
+    Ok(())
 }
 
 /// 保存"结束远程后锁屏"（托盘菜单里切换的）

@@ -20,6 +20,12 @@ object Native {
     /** 校验证书指纹：合法返回 null，否则返回原因（英文） */
     @JvmStatic external fun checkFingerprint(fp: String): String?
 
+    /**
+     * 解析局域网二维码：返回 JSON `{"addr":"IP:端口","pairing":"123456"}`；
+     * 不是本程序的二维码时返回 null
+     */
+    @JvmStatic external fun lanParseUrl(url: String): String?
+
     // ── 控制端 ──
     @JvmStatic external fun ctlStart(configJson: String): Long
     @JvmStatic external fun ctlStop(handle: Long)

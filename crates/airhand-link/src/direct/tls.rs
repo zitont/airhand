@@ -71,17 +71,37 @@ impl Cert {
 
 /// 被控端：接受控制端连过来的直连（放在连中转的那个 endpoint 上）。控制端必须出示证书，是谁握手之后按指纹认
 pub(crate) fn server_config(cert: &Cert) -> Result<ServerConfig> {
+    server_config_with(cert, DIRECT_ALPN, Arc::new(transport()))
+}
+
+/// 同 [`server_config`]，用指定的 ALPN（局域网连接用 [`airhand_proto::LAN_ALPN`]）
+pub(crate) fn server_config_alpn(cert: &Cert, alpn: &[u8]) -> Result<ServerConfig> {
+    server_config_with(cert, alpn, Arc::new(lan_transport()))
+}
+
+fn server_config_with(
+    cert: &Cert,
+    alpn: &[u8],
+    transport: Arc<TransportConfig>,
+) -> Result<ServerConfig> {
     let provider = provider();
     let mut tls = rustls::ServerConfig::builder_with_provider(provider.clone())
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .with_client_cert_verifier(Arc::new(AnyClient(provider)))
         .with_single_cert(vec![cert.der.clone()], cert.key.clone_key().into())
         .context("bad direct path certificate")?;
-    tls.alpn_protocols = vec![DIRECT_ALPN.to_vec()];
+    tls.alpn_protocols = vec![alpn.to_vec()];
     tls.max_early_data_size = 0;
     let mut cfg = ServerConfig::with_crypto(Arc::new(QuicServerConfig::try_from(tls)?));
-    cfg.transport_config(Arc::new(transport()));
+    cfg.transport_config(transport);
     Ok(cfg)
+}
+
+/// 局域网的传输参数：和直连一样，但允许双向流（`LanOpen` / `LanReply` 走一条双向流）
+fn lan_transport() -> TransportConfig {
+    let mut t = transport();
+    t.max_concurrent_bidi_streams(VarInt::from_u32(8));
+    t
 }
 
 /// 控制端：用证书 `cert` 连被控端的直连，只认指纹是 `host` 的被控端
@@ -99,6 +119,22 @@ pub(crate) fn client_config(cert: &Cert, host: [u8; 32]) -> Result<ClientConfig>
     tls.alpn_protocols = vec![DIRECT_ALPN.to_vec()];
     let mut cfg = ClientConfig::new(Arc::new(QuicClientConfig::try_from(tls)?));
     cfg.transport_config(Arc::new(transport()));
+    Ok(cfg)
+}
+
+/// 局域网控制端：接受任意服务器证书，照样校验握手签名（身份由端到端握手保证，见 `airhand_proto::handshake`）
+pub(crate) fn client_config_any(cert: &Cert, alpn: &[u8]) -> Result<ClientConfig> {
+    let provider = provider();
+    let mut tls = rustls::ClientConfig::builder_with_provider(provider.clone())
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(AnyServer(provider)))
+        .with_client_auth_cert(vec![cert.der.clone()], cert.key.clone_key().into())
+        .context("bad LAN certificate")?;
+    tls.alpn_protocols = vec![alpn.to_vec()];
+
+    let mut cfg = ClientConfig::new(Arc::new(QuicClientConfig::try_from(tls)?));
+    cfg.transport_config(Arc::new(lan_transport()));
     Ok(cfg)
 }
 
@@ -191,6 +227,44 @@ impl ClientCertVerifier for AnyClient {
         _now: UnixTime,
     ) -> Result<ClientCertVerified, rustls::Error> {
         Ok(ClientCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        _: &[u8],
+        _: &CertificateDer<'_>,
+        _: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        Err(rustls::Error::General("TLS 1.2 isn't used".into()))
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        tls13_signature(&self.0, message, cert, dss)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.0.signature_verification_algorithms.supported_schemes()
+    }
+}
+/// 任何服务器证书都接受（照样校验握手签名）：局域网的控制器只认端到端握手，不认 TLS 证书
+#[derive(Debug)]
+struct AnyServer(Arc<CryptoProvider>);
+
+impl ServerCertVerifier for AnyServer {
+    fn verify_server_cert(
+        &self,
+        _end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        Ok(ServerCertVerified::assertion())
     }
 
     fn verify_tls12_signature(

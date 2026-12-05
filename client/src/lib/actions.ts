@@ -204,6 +204,48 @@ export async function connectTo(
   }
 }
 
+/**
+ * 局域网直连：不经过服务器，直接在新建连接标签里连 `addr`（`IP[:端口]`）。
+ * 返回是否连上；连不上的错误写在 draft 里。局域网会话不记进"我的设备"（地址不是控制码，换网络就变了）。
+ */
+export async function connectLan(
+  addr: string,
+  settings: QualitySettings,
+  pairing: string | null = null,
+): Promise<boolean> {
+  const target = addr.trim();
+  if (!target) return false;
+  const st = store.get();
+  const dup = st.sessions.find((s) => s.lanAddr === target);
+  if (dup) {
+    if (st.view === "new") store.closeDraft();
+    store.setView(dup.id);
+    if (dup.state === "closed") dup.reconnect();
+    return true;
+  }
+  if (!st.draft) store.newTab();
+  if (store.get().draft?.busy) return false;
+  store.patchDraft({ lanAddr: target, busy: true, error: null });
+  const s = new RemoteSession(target, settings, undefined, pairing, target);
+  pending = s;
+  try {
+    await s.open();
+    if (pending !== s) {
+      s.dispose();
+      return false;
+    }
+    store.add(s);
+    s.onSettingsChange = rememberQuality;
+    return true;
+  } catch (e) {
+    s.dispose();
+    if (pending === s) store.patchDraft({ busy: false, error: toProblem(e) });
+    return false;
+  } finally {
+    if (pending === s) pending = null;
+  }
+}
+
 /** 别的窗口改了我的设备时重新读；主窗口还看着开着哪些远程画面的窗口（首页上显示哪台正连着） */
 export function watchWindows(): () => void {
   // 每个窗口都要：远程画面的窗口记下了画质，另一个窗口再连这台时用新的

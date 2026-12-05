@@ -72,6 +72,8 @@ class RemoteSession(
     hostKey: String? = null,
     /** 配对码（对方要求配对、或者对方的身份变了要重新配对时用户输入的），只用于这一次连接 */
     pairing: String? = null,
+    /** 局域网地址（`IP[:端口]`）：有它时直接连局域网，不经过中转服务器 */
+    private val addr: String? = null,
 ) {
     sealed interface Phase {
         data object Connecting : Phase
@@ -244,7 +246,8 @@ class RemoteSession(
         try {
             var attempts = 0
             while (!closed) {
-                val serverProblem = waitServer(if (connectedOnce) Long.MAX_VALUE else FIRST_SERVER_WAIT_MS)
+                // 局域网直连不经过服务器：不用等它连上（连接失败直接报错，不会"等对方上线"）
+                val serverProblem = if (addr != null) null else waitServer(if (connectedOnce) Long.MAX_VALUE else FIRST_SERVER_WAIT_MS)
                 if (closed) break
                 if (serverProblem != null) {
                     _phase.value = Phase.Failed(serverProblem)
@@ -257,7 +260,7 @@ class RemoteSession(
                 val withAudio = audioOn.value && !background
                 sentAudio = withAudio
                 // 防窥模式也在握手里就说：断线重连时对方一直保持着，它的屏幕不会在重连的间隙露出来
-                val cmd = Commands.connect(code, resume, settings, hostKey, pairing, withAudio, privacyWanted)
+                val cmd = Commands.connect(code, resume, settings, hostKey, pairing, withAudio, privacyWanted, addr)
                 val r = runCatching { JSONObject(Native.ctlCall(h, cmd.toString())) }
                     .getOrElse { JSONObject().put("err", JSONObject().put("kind", "failed").put("detail", it.toString())) }
                 if (closed) {
@@ -286,6 +289,16 @@ class RemoteSession(
                 }
                 val p = Problem.parse(r.optJSONObject("err"))
                 attempts++
+                // 局域网直连没有"等对方上线"这回事：连不上就直接报错；已经连上过就按普通断线重连同一地址
+                if (addr != null && p.kind in setOf("hostOffline", "notConnected", "serverTimeout", "serverLost")) {
+                    if (connectedOnce) {
+                        _phase.value = Phase.Reconnecting(p)
+                        sleep(RETRY_MS)
+                        continue
+                    }
+                    _phase.value = Phase.Failed(p)
+                    break
+                }
                 when (p.kind) {
                     // 带着凭证（我的设备里保存的、或者断线重连）而对方不在线：等它。凭证作废了的话服务器回答的是
                     // kicked（见下面），所以不用再拿控制码试一次——那样会算一次猜错，占掉这个 IP 的额度
@@ -357,7 +370,8 @@ class RemoteSession(
         cursorSlots.clear()
         // 防窥模式：对方在 Hello 之后重新说（要不要开着已经在握手里告诉它了）
         resetPrivacy()
-        resume = Resume.fromJson(ok.optJSONArray("resume")) ?: resume
+        // 局域网的 resume 全是 0，不是中转的重连凭证：不要保存
+        if (addr == null) resume = Resume.fromJson(ok.optJSONArray("resume")) ?: resume
         // 端到端握手确认过的对方公钥：之后重连只认它；配对码用过了
         ok.optString("hostKey").takeIf { it.isNotBlank() }?.let { hostKey = it }
         safety.value = ok.optString("safety").takeIf { it.isNotBlank() }
@@ -374,7 +388,8 @@ class RemoteSession(
 
     /** 会话开始（对方同意了，或者不需要同意） */
     private fun onHello() {
-        app.devices.connected(code, grantName, grantOs, resume ?: "", hostKey)
+        // 局域网会话不记进"我的设备"（地址不是控制码，换网络就变）；地址在手动输入里
+        if (addr == null) app.devices.connected(code, grantName, grantOs, resume ?: "", hostKey)
         connectedOnce = true
         _phase.value = Phase.Live
     }

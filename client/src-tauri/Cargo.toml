@@ -51,6 +51,8 @@ opus = "0.4"
 ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
 semver = "1"
 sha2 = "0.10"
+# 设置页的局域网二维码（SVG，见 src/lib.rs 的 lan_qr）
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 
 [target.'cfg(windows)'.dependencies]
 # 从本机 Steam 的安装目录或自解压 ZIP 读取虚拟麦克风驱动

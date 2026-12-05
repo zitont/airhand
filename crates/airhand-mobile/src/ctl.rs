@@ -121,6 +121,9 @@ pub enum Cmd {
     /// 记下的对方公钥、配对码、开始时的画质和声音（和桌面版、网页版一样）
     Connect {
         code: String,
+        /// 局域网地址（`IP[:端口]`）：有它时直接连局域网，不经过中转服务器
+        #[serde(default)]
+        addr: Option<String>,
         #[serde(flatten)]
         opts: ConnectOptions,
     },
@@ -196,7 +199,7 @@ impl Ctl {
             Err(e) => return err(Problem::failed(format!("bad command: {e}"))),
         };
         let r = match cmd {
-            Cmd::Connect { code, opts } => return self.connect(&code, opts),
+            Cmd::Connect { code, addr, opts } => return self.connect(&code, addr.as_deref(), opts),
             Cmd::RemoteFiles { sid, clip } => {
                 return match self.svc.remote_files(sid, clip) {
                     Ok(o) => json!({ "ok": crate::files::register(o) }).to_string(),
@@ -226,12 +229,22 @@ impl Ctl {
         }
     }
 
-    fn connect(&self, code: &str, opts: ConnectOptions) -> String {
+    fn connect(&self, code: &str, addr: Option<&str>, opts: ConnectOptions) -> String {
         let queue = Arc::new(SessionQueue::default());
-        let result = rt().block_on(
-            self.svc
-                .connect(code, opts, queue.clone(), Frontend::Browser),
-        );
+        let result = rt().block_on(async {
+            match addr.filter(|a| !a.trim().is_empty()) {
+                Some(addr) => {
+                    self.svc
+                        .connect_lan(addr, code, opts, queue.clone(), Frontend::Browser)
+                        .await
+                }
+                None => {
+                    self.svc
+                        .connect(code, opts, queue.clone(), Frontend::Browser)
+                        .await
+                }
+            }
+        });
         match result {
             Ok(info) => {
                 self.sessions.lock().unwrap().insert(info.sid, queue);
@@ -274,10 +287,11 @@ mod tests {
         let mut connect = fixture["connectOptions"].clone();
         connect["cmd"] = json!("connect");
         connect["code"] = json!("123 456");
-        let Cmd::Connect { code, opts } = serde_json::from_value(connect).unwrap() else {
+        let Cmd::Connect { code, addr, opts } = serde_json::from_value(connect).unwrap() else {
             panic!("not a connect");
         };
         assert_eq!(code, "123 456");
+        assert_eq!(addr, None);
         assert_eq!(
             opts,
             serde_json::from_value::<ConnectOptions>(fixture["connectOptions"].clone()).unwrap()
@@ -286,6 +300,12 @@ mod tests {
         // 第一次连：只有控制码
         let c: Cmd = serde_json::from_str(r#"{"cmd":"connect","code":"123456"}"#).unwrap();
         assert!(matches!(c, Cmd::Connect { opts, .. } if opts == ConnectOptions::default()));
+        // 局域网直连：控制码字段放地址，`addr` 带上同一个地址
+        let c: Cmd = serde_json::from_str(
+            r#"{"cmd":"connect","code":"192.168.1.2:48610","addr":"192.168.1.2:48610"}"#,
+        )
+        .unwrap();
+        assert!(matches!(c, Cmd::Connect { addr: Some(a), .. } if a == "192.168.1.2:48610"));
     }
 
     #[test]

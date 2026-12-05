@@ -111,6 +111,13 @@ pub enum ToAgent {
         server: String,
         fingerprint: String,
     },
+    /// 控制台里改的局域网直连设置（`[lan]`）：写进 config.toml（托盘没有安装目录的写权限）。
+    /// 开启时由被控端静默添加防火墙规则——它以 SYSTEM 运行，直接跑 netsh 就够，不弹 UAC
+    /// （见 [`crate::firewall`]）。托盘只读地核对配置文件和规则（不需要提权）
+    SetLan {
+        enabled: bool,
+        port: u16,
+    },
 }
 
 async fn send_line<W: AsyncWrite + Unpin>(w: &mut W, msg: &impl Serialize) -> Result<()> {
@@ -319,6 +326,27 @@ async fn handle(msg: ToAgent, agent: &Agent, hub: &StatusHub) {
                 Ok(Ok(())) => {}
                 Ok(Err(e)) => warn!("can't change the relay server: {e:#}"),
                 Err(e) => warn!("can't change the relay server: {e}"),
+            }
+        }
+        ToAgent::SetLan { enabled, port } => {
+            // 写 [lan]，开启时顺便把防火墙规则按新端口重建好（SYSTEM 下直接跑 netsh，不弹 UAC）。
+            // 被控端在下次启动时按新设置监听（见 host::HostService::start）
+            let r = tokio::task::spawn_blocking(move || -> Result<(), String> {
+                crate::config::save_lan(&crate::config::LanSettings { enabled, port })
+                    .map_err(|e| format!("{e:#}"))?;
+                if enabled {
+                    let fw = crate::firewall::apply(port, false);
+                    if fw == "declined" {
+                        return Err("netsh didn't add the firewall rule".to_string());
+                    }
+                }
+                Ok(())
+            })
+            .await;
+            match r {
+                Ok(Ok(())) => info!(enabled, port, "LAN settings saved"),
+                Ok(Err(e)) => warn!("can't apply the LAN settings: {e}"),
+                Err(e) => warn!("can't apply the LAN settings: {e}"),
             }
         }
         ToAgent::SetAutostart { on } => {
